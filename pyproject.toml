@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "octigard"
+version = "1.0.0"
+description = "OCTIGARD V1 -- guarded-fabric security chip: golden model, device layer and dashboard application. AVERIIC SYSTEMS."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AVERIIC SYSTEMS Evaluation Licence -- see LICENCE.md" }
+authors = [{ name = "Jonathan M.M. Kayomba" }]
+keywords = ["OCTIGARD", "CELL-8", "guarded fabric", "chip security", "AVERIIC SYSTEMS"]
+
+[project.scripts]
+octigard = "octigard_app.cli:main"
+
+[tool.setuptools]
+py-modules = ["octigard"]
+packages = ["octigard_app"]
+
+[tool.setuptools.package-data]
+octigard_app = ["static/*"]
+
+[tool.setuptools.data-files]
+"share/octigard" = ["LICENCE.md", "TERMS-OF-USE.md", "INDEX.md"]

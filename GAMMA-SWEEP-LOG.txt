@@ -1,0 +1,29 @@
+=== W-CONTEND ===
+gamma=0: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+gamma=0.5: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+gamma=1: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+gamma=2: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+gamma=4: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+gamma=8: ticks=35 admitted=72 delivered=69 cleared_expiry=3 never_admitted=8 max_wait=30 spread=5 ue_evals=637 ue_nonzero=19 ue_max=1 per_session=[5, 5, 5, 5, 5, 5, 5, 0, 5, 4, 5, 5, 5, 5, 5, 0]
+=== W-GAMMA ===
+gamma=0: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=645 ue_nonzero=324 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+gamma=0.5: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=630 ue_nonzero=450 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+gamma=1: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=630 ue_nonzero=450 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+gamma=2: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=630 ue_nonzero=450 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+gamma=4: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=630 ue_nonzero=450 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+gamma=8: ticks=12 admitted=84 delivered=84 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=630 ue_nonzero=450 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+=== W-GAMMA-TIGHT ===
+gamma=0: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=201 ue_max=3 per_session=[6, 6, 6, 6, 5, 5, 5, 5, 6, 6, 6, 6, 0, 0]
+gamma=0.5: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=333 ue_max=2 per_session=[6, 6, 6, 5, 5, 0, 6, 6, 6, 6, 6, 5, 5, 0]
+gamma=1: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=333 ue_max=2 per_session=[6, 6, 6, 5, 5, 0, 6, 6, 6, 6, 6, 5, 5, 0]
+gamma=2: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=333 ue_max=2 per_session=[6, 6, 6, 5, 5, 0, 6, 6, 6, 6, 6, 5, 5, 0]
+gamma=4: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=333 ue_max=2 per_session=[6, 6, 6, 5, 5, 0, 6, 6, 6, 6, 6, 5, 5, 0]
+gamma=8: ticks=18 admitted=74 delivered=68 cleared_expiry=6 never_admitted=10 max_wait=17 spread=6 ue_evals=594 ue_nonzero=333 ue_max=2 per_session=[6, 6, 6, 5, 5, 0, 6, 6, 6, 6, 6, 5, 5, 0]
+=== W-QUEUE ===
+gamma=0: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+gamma=0.5: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+gamma=1: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+gamma=2: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+gamma=4: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+gamma=8: ticks=12 admitted=42 delivered=42 cleared_expiry=0 never_admitted=0 max_wait=6 spread=0 ue_evals=204 ue_nonzero=144 ue_max=4 per_session=[6, 6, 6, 6, 6, 6, 6]
+GAMMA restored to shipped default: 1

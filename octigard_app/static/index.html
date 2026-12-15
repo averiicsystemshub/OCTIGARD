@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCTIGARD — AVERIIC SYSTEMS</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="mark">◆</div>
+    <div>
+      <h1>OCTIGARD</h1>
+      <div class="sub">AVERIIC SYSTEMS — GUARDED-FABRIC CHIP · DASHBOARD</div>
+    </div>
+  </div>
+  <div class="tokenbox">
+    <label for="token">ACCESS TOKEN</label>
+    <input id="token" type="password" placeholder="per-install token" autocomplete="off">
+    <span id="tokenstate" class="dim"></span>
+  </div>
+</header>
+
+<div class="bar" id="bar">loading…</div>
+
+<main>
+  <section class="panel map-panel">
+    <h2>FABRIC MAP — 8 CELLS, LIVE</h2>
+    <svg id="map" viewBox="0 0 560 430" role="img" aria-label="OCTIGARD fabric map"></svg>
+    <div class="legend">
+      <span><i class="sw gold"></i> agreement open &amp; authorised</span>
+      <span><i class="sw red"></i> QUELL off / not authorised</span>
+      <span><i class="sw grey"></i> closed</span>
+      <span><i class="sw dot"></i> packet (position = engine state)</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>DEVICES</h2>
+    <div id="devices" class="devices"></div>
+  </section>
+
+  <section class="panel">
+    <h2>AGREEMENTS / SESSIONS</h2>
+    <div id="sessions"></div>
+  </section>
+
+  <div class="cols">
+    <section class="panel">
+      <h2>CONTROLS</h2>
+
+      <fieldset>
+        <legend>DEVICE TRAFFIC</legend>
+        <label>device <select id="d_dev"></select></label>
+        <label>target <select id="d_tgt"></select></label>
+        <label>word <input id="d_word" value="0x1234" class="wide"></label>
+        <button id="d_send">SEND FROM DEVICE</button>
+        <button id="d_open" class="ghost">OPEN DEVICE AGREEMENT</button>
+        <label>quota <input id="d_quota" type="number" value="4096"></label>
+        <label>ttl_req <input id="d_ttl" type="number" placeholder="none"></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>CELL AGREEMENT</legend>
+        <label>src <select id="o_src"></select></label>
+        <label>dst <select id="o_dst"></select></label>
+        <label>job <input id="o_job" value="J"></label>
+        <label>class <input id="o_cls" type="number" value="1"></label>
+        <label>quota <input id="o_quota" type="number" value="4096"></label>
+        <label>ttl_req <input id="o_ttl" type="number" placeholder="none"></label>
+        <label>atomic <input id="o_atomic" type="checkbox" class="chk"></label>
+        <button id="o_open">OPEN AGREEMENT</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>CELL TRAFFIC</legend>
+        <label>src <select id="s_src"></select></label>
+        <label>dst <select id="s_dst"></select></label>
+        <label>word <input id="s_word" value="0x1234" class="wide"></label>
+        <button id="s_send">SEND PACKET</button>
+        <label>batch <input id="s_words" value="1,2,3" class="wide"></label>
+        <button id="s_batch" class="ghost">SEND BATCH</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>SESSION ENFORCEMENT</legend>
+        <label>src <select id="a_src"></select></label>
+        <label>dst <select id="a_dst"></select></label>
+        <button id="a_revoke" class="danger">REVOKE</button>
+        <button id="a_quell" class="ghost">QUELL OFF</button>
+        <button id="a_restore" class="ghost">QUELL RESTORE</button>
+        <button id="a_reverify" class="ghost">REVERIFY</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>CHIP</legend>
+        <label>ticks <input id="t_n" type="number" value="1"></label>
+        <button id="t_run">RUN TICKS</button>
+        <button id="t_auto" class="ghost">AUTO-TICK: OFF</button>
+        <label>new epoch <input id="e_n" type="number" value="2"></label>
+        <button id="e_adv" class="ghost">ADVANCE EPOCH</button>
+        <button id="r_reset" class="danger">RESET CHIP</button>
+      </fieldset>
+
+      <div id="msg"></div>
+    </section>
+
+    <section class="panel">
+      <h2>EVENT LOG</h2>
+      <div id="events"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>CELLS</h2>
+    <div id="cells" class="grid"></div>
+  </section>
+
+  <!-- INFORMATION — static package data (the release's information index,
+       INDEX.md). Documentation, not telemetry: nothing here is read from
+       engine state. -->
+  <section class="panel">
+    <h2>INFORMATION — ABOUT OCTIGARD</h2>
+    <p><strong>OCTIGARD</strong> is the commercial product built on the CELL-8
+    architecture, by <strong>AVERIIC SYSTEMS</strong>. V1 is a working digital
+    prototype — specification, golden model, device layer, this dashboard and
+    a verification suite (103/103 tests). No silicon exists; this software is
+    not validated and is not operational.</p>
+
+    <h2>DOCUMENTS IN THIS RELEASE</h2>
+    <table>
+      <tr><td><strong>README.md</strong></td><td>The product overview: what OCTIGARD is, what it is used for, the V1 software, datasheet summary and release scope.</td></tr>
+      <tr><td><strong>INDEX.md</strong></td><td>The information index — every document in the release, the company block and the licence line. This section mirrors it.</td></tr>
+      <tr><td><strong>OCTIGARD-V1-SPEC.md</strong></td><td>The commercial specification v1.0 — the complete definition of the design (§§1–32).</td></tr>
+      <tr><td><strong>INSTALL.md</strong></td><td>The installer guide: requirements, install, first launch and provisioning, configuration, troubleshooting, scope.</td></tr>
+      <tr><td><strong>TERMS-OF-USE.md</strong></td><td>The terms of use for the software, under and consistent with the Evaluation Licence.</td></tr>
+      <tr><td><strong>LICENCE.md</strong></td><td>The AVERIIC SYSTEMS Evaluation Licence — the governing instrument for this release.</td></tr>
+      <tr><td><strong>docs/OCTIGARD-CEO-DOCUMENT.md</strong></td><td>The CEO document, in the founder's voice: what OCTIGARD is, why it was designed, what it solves, and the full process to V1.</td></tr>
+      <tr><td><strong>docs/papers/PAPER-01-THE-OCTIGARD-ARCHITECTURE.md</strong></td><td>Paper 1 — THE OCTIGARD ARCHITECTURE: the architecture as it stands in the V1 specification, claims labelled established, proposed or open.</td></tr>
+      <tr><td><strong>docs/EVOLUTION-2026-12-15.md</strong></td><td>The evolution record of 15 December 2026: every missing item closed with evidence, advanced with its state, or bounded with its closing condition.</td></tr>
+      <tr><td><strong>docs/DEV-LOG.md</strong></td><td>The development log — the running record of OCTIGARD development.</td></tr>
+      <tr><td><strong>BUILD-NOTES-V1.md</strong></td><td>The V1 build notes: build decisions, disagreements and their dispositions, and what remains open.</td></tr>
+      <tr><td><strong>GAMMA-RESULTS.md</strong></td><td>The γ calibration study: γ=1 recorded as the calibrated default on a measured null.</td></tr>
+      <tr><td><strong>TEST-RESULTS-V1.txt</strong></td><td>The recorded output of the verification suite for the release as shipped — 103/103 tests passed.</td></tr>
+    </table>
+
+    <h2>COMPANY</h2>
+    <table>
+      <tr><td><strong>Company</strong></td><td>AVERIIC SYSTEMS</td></tr>
+      <tr><td><strong>Founder</strong></td><td>Jonathan M.M. Kayomba</td></tr>
+      <tr><td><strong>Location</strong></td><td>Brisbane, Australia</td></tr>
+      <tr><td><strong>Contact</strong></td><td>averiicsystems@gmail.com</td></tr>
+      <tr><td><strong>Product</strong></td><td>OCTIGARD</td></tr>
+    </table>
+
+    <h2>TERMS OF USE</h2>
+    <p>OCTIGARD V1 is released under the <strong>AVERIIC SYSTEMS Evaluation
+    Licence</strong>: public testing and evaluation are free; commercial use,
+    production use, or redistribution for commercial purposes requires a
+    written licence from AVERIIC SYSTEMS. The software is provided "as is",
+    without warranty of any kind. OCTIGARD V1 is a digital prototype — do not
+    present it, or results obtained with it, as silicon, validated, certified
+    or operational. Full terms: <strong>TERMS-OF-USE.md</strong>; the
+    governing licence: <strong>LICENCE.md</strong>. Weaknesses and evaluation
+    findings: averiicsystems@gmail.com.</p>
+    <p class="dim">Copyright © 2026 Jonathan M.M. Kayomba / AVERIIC SYSTEMS.</p>
+  </section>
+</main>
+
+<footer>
+  OCTIGARD V1 — digital prototype: golden model + device layer + dashboard.
+  No RTL, no silicon. Attestation validity shown; key material never leaves
+  the install file. This dashboard serves 127.0.0.1 only.
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

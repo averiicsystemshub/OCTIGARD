@@ -1,0 +1,108 @@
+OCTIGARD V1 TEST SUITE -- stdlib only
+Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 upgrade + 2 completeness + 5 properties = 59) + V1 (13) + application (8 device + 5 security = 13) + evolution 2026-12-15 (19)
+========================================================================
+[PASS] T-CORE-01 8 cells, 8x32-bit registers, 256 B memory, 56 routes
+[PASS] T-ALU-01 ALU ops modulo 2^32, directed cases incl. wraparound
+[PASS] T-ARITH-01 30,000 instructions at document scale, zero mismatches -- executed=30000 mismatches=0
+[PASS] T-GUARD-01 Default-deny: no agreement in force, crossing denied
+[PASS] T-GUARD-02 Valid agreement admitted and delivered
+[PASS] T-GUARD-03 Each invalid admission condition denies the crossing -- identity:denied; job:denied; direction:denied; class:denied; epoch:denied; sequence:denied; quota:denied; expiry:denied
+[PASS] T-GUARD-04 Guard states LOCKED>VALIDATING>AUTHORISED>EXECUTING>AUTHORISED
+[PASS] T-GUARD-05 Revocation path EXECUTING>REVOKING>CLEARING>LOCKED
+[PASS] T-REV-01 Revocation processed before delivery: V_delivered = 0
+[PASS] T-REV-02 Instruction cannot bypass a processed revocation
+[PASS] T-EXP-01 Expiry: late admission denied; in-flight packet not delivered
+[PASS] T-QUOTA-01 Quota: 0 <= Q_used <= Q_authorised enforced at admission -- Q_used=8 Q_authorised=8
+[PASS] T-SESS-01 One outstanding packet per directional guard session
+[PASS] T-SESS-02 Sequence and epoch enforcement: replay and wrong epoch denied
+[PASS] T-MEM-01 Memory regions: interval, job, alignment, per-cell isolation
+[PASS] T-FAB-01 All-to-all, 1 lane(s): 56 packets, 224 bytes, contents verified -- ticks(v0.7 published model)=56; peak queue per-cell=1 aggregate=1; lane loads=[56]
+[PASS] T-FAB-02 All-to-all, 2 lane(s): 56 packets, 224 bytes, contents verified -- ticks(v0.7 published model)=28; peak queue per-cell=1 aggregate=2; lane loads=[28, 28]
+[PASS] T-FAB-04 All-to-all, 4 lane(s): 56 packets, 224 bytes, contents verified -- ticks(v0.7 published model)=14; peak queue per-cell=1 aggregate=4; lane loads=[14, 14, 14, 14]
+[PASS] T-FAB-08 All-to-all, 8 lane(s): 56 packets, 224 bytes, contents verified -- ticks(v0.7 published model)=7; peak queue per-cell=1 aggregate=8; lane loads=[7, 7, 7, 7, 7, 7, 7, 7]
+[PASS] T-RR-01 Round-robin lane assignment balanced over 56 packets -- lane loads=[14, 14, 14, 14]
+[PASS] T-RAND-GUARD Randomised guard admission, 10,000 cases, seed 42 -- accepted=3311 denied=6689 rule_errors=0 (exact counts asserted under the U-14 published distribution)
+[PASS] T-RAND-MEM Randomised memory admission, 10,000 cases, seed 2026 -- accepted=907 denied=9093 violations=0 (exact counts asserted under the U-14 published distribution)
+[PASS] T-RAND-FAB Randomised fabric transfers, 10,000 cases, seed 2026 -- packets delivered during run=3546; quota invariant held=True
+[PASS] T-INT-01 Pipeline shape 5 -> 19 over 7 crossings, 28 B (reconstruction, G-08) -- final=19 bytes=28 crossings=7
+[PASS] T-C2B-01 (a) LV-fail and LC-fail sessions deliver zero packets -- LV-fail: record exists=True F=0 delivered=0; LC-fail: record exists=True F=0 delivered=0
+[PASS] T-C2B-02 (b) TTL expiry stops delivery at exact tick; QUELL restore cannot reactivate -- delivered before expiry=2, stop tick=3, R=0, Gate after expiry=0, delivered after restore attempt=2
+[PASS] T-C2B-03 (c) Revocation in Revocation phase blocks fabric-queued packet -- admitted=True queued_at_tick_start=True delivered=0
+[PASS] T-C2B-04 (d) J(P) argmin over P_valid: cheaper unauthorized route never selected -- J(unauthorised)=1.00 < J(authorised)=6.00: True; authorised delivered=1, unauthorised delivered=0
+[PASS] T-C2B-05 (e) B2 disagreement quenches one event; re-verification restores forwarding -- quenched=True bystander delivered=True reverify=True delivered after=True F binary=True
+[PASS] T-C2B-06 (f) All-to-all under full C2B gating, 4 lanes: 56 packets, 224 bytes, verified -- ticks=14 admitted=56 delivered=56 bytes=224 deliveries at F=1: 56/56 lane loads=[14, 14, 14, 14]
+[PASS] T-C2B-07 tau_g = min(tau_req, tau_LV, tau_LC, tau_Q, tau_R); Gate_n = Q_n AND [R_n>0] -- tau_g=30 (min of 100,50,80,30,90 and expiry bound); gate truth table holds=True
+[PASS] T-C2B-08 Six-condition access conjunction: exactly 1 of 64 delivers; 2 establish (Q gates forwarding, not existence) -- establishment-authorised=2/64 delivered=1/64
+[PASS] T-U01 U-01 Point p: one point per cell interface; connection attaches at source point
+[PASS] T-U02 U-02 Connect e as one object: quota and one-outstanding are fields of it
+[PASS] T-U03 U-03 Drive d: delivered packet alone changes no register; instruction drives in Compute phase
+[PASS] T-U04a U-04 State S composed of registers, memory, guard state; each changes as Delta S
+[PASS] T-U04b U-04 Guard machine completed: revocation from AUTHORISED/EXECUTING, EXPIRING path, undefined transitions refused -- endpoint history on expiry=[0, 1, 2, 5, 6, 0]
+[PASS] T-U05 U-05 Queue figures carry scope (per-cell, per-session, aggregate) -- peak queue={'per_cell': 1, 'per_session': 1, 'aggregate': 4}
+[PASS] T-U06 U-06 Published tick model: all-to-all ticks 56/28/14/7 at 1/2/4/8 lanes -- ticks={1: 56, 2: 28, 4: 14, 8: 7}
+[PASS] T-U07a U-07 Overflow: queue-full packets stay outstanding at the source session -- delivered tick1=4 held=3 delivered total=7
+[PASS] T-U07b U-07 Contention: J(P) order primary; round-robin breaks exact ties, alternating
+[PASS] T-U08 U-08 Packet format: five-field header plus one 32-bit word
+[PASS] T-U09 U-09 G_transfer factor assignment agrees with flat and integrated admission on 10,000 cases -- disagreements=0
+[PASS] T-U10 U-10 Memory admission enumerated; classification stated absent as a condition
+[PASS] T-U11 U-11 Forwarding settled: single-hop only, relay denied, no session created
+[PASS] T-U12 U-12 Performance symbols defined (T_shared, eta=0.15, P_pace, N attachments); model computes -- T_cell=50.5 T_shared=25.0 Y_assembly=0.922745
+[PASS] T-U13 U-13 Published local listing: 40 instructions, 5 ticks, 0 crossings -- instructions=40 ticks=5
+[PASS] T-U15 U-15 Session lifecycle: one job per session, epoch closes sessions, delivered packets survive, buffers clear on close
+[PASS] T-U16a U-16 Atomic reservation: batch admitted as one reservation, delivers in full -- Q_used=12
+[PASS] T-U16b U-16 Atomicity: a failing batch admits nothing and charges nothing
+[PASS] T-U16c U-16 Batch bound is the queue depth 4, and reservation needs the agreed property
+[PASS] T-U16d U-16 Reservation clears as one unit on revocation; delivered packets stand -- cleared_by_revocation=3
+[PASS] T-EDGE-01 Tick boundary: t_exp - 1 admits and delivers; t_exp denies
+[PASS] T-QUELL-01 QUELL revocation holds a live session; restore resumes forwarding
+[PASS] T-PROP-01 Property: no packet is delivered without F = 1 at the delivery instant (3000 adversarial steps, seed 7) -- delivered=498 all at F=1: True
+[PASS] T-PROP-02 Property: no delivery after t_exp; per-session delivered sequences strictly increase -- deliveries logged=498
+[PASS] T-PROP-03 Property: ingress queue depth never exceeds 4 per cell -- property-run per-cell peak=1
+[PASS] T-PROP-04 Property: packet conservation -- admitted = delivered + held + cleared, each clear traced to its rule -- admitted=5 delivered=1 held=1 cleared={'revocation': 1, 'expiry': 1, 'epoch': 1}
+[PASS] T-PROP-05 Property: quota invariant holds for every session throughout
+[PASS] T-DEF-01 V1 defaults: ALPHA=BETA=GAMMA=1, DELTA=0, default lanes=4 -- weights=(1,1,1,0) lanes=4
+[PASS] T-DEF-02 TTL sizing rule: tau_g = horizon + 1 delivers in full; horizon delivers one less -- ttl=81 delivered=80 expiry clears=0; ttl=80 delivered=79
+[PASS] T-DEF-03 Quota sizing rule: quota = 4 x packets delivers in full; 4 bytes less delivers exactly 4 fewer packets -- quota=160 delivered=160; quota=156 delivered=156
+[PASS] T-RESET-01 Reset: full state enumeration returns to power-on values; lanes and keys survive; chip works after reset
+[PASS] T-RESET-02 Reset: in-flight packet is not charged to any close cause; accounting restarts
+[PASS] T-UE-01 U_e at the move instant: live occupancy prices J within the Fabric phase -- j_cost rise per queued packet=1.0 (GAMMA=1)
+[PASS] T-GAMMA-01 Gamma calibration sweep: aggregates invariant over gamma in [0,8]; U_e live under the §18 definition (450/630 non-zero on W-GAMMA) -- W-GAMMA gamma=1: delivered=84, ue_nonzero=450/630
+[PASS] T-ATT-01 G-13 valid attestation accepted: session authorised, packet delivered
+[PASS] T-ATT-02 G-13 forged attestation denied fail-closed at admission and at F -- delivered before forgery=1, after=1
+[PASS] T-ATT-03 G-13 tampered agreement record breaks attestation; authority lost
+[PASS] T-ATT-04 G-13 wrong-key attestation does not verify
+[PASS] T-ATT-05 G-13 attestation expiry: valid before t_exp, invalid at and after t_exp
+[PASS] T-ATT-06 G-13 epoch binding: replayed attestations from a prior epoch do not validate
+[PASS] T-REISSUE-01 Attestation re-issuance: counter increments, fresh attestations verify, session delivers -- counter 0 -> 1
+[PASS] T-REISSUE-02 Attestation re-issuance: replayed superseded attestations do not verify; admission denied
+[PASS] T-REISSUE-03 Attestation re-issuance: counter strictly monotonic; closed/absent records refused -- counters [0, 1, 2, 3]
+[PASS] T-AUTH-01 Agreement authority: agreement creation requires the authority's proof over the exact terms; denials logged -- denials=2
+[PASS] T-AUTH-02 Agreement authority: epoch advance requires the authority's proof; denials logged, state unmoved
+[PASS] T-AUTH-03 Agreement authority: quota setting requires the authority's proof and re-issues attestation; below-used refused -- counter=1 denials=1
+[PASS] T-AUTH-04 Agreement authority: re-issuance requires a proof bound to the next counter; replayed proofs denied
+[PASS] T-AUTH-05 Agreement authority: the application enforces it; its signed acts succeed, raw and foreign-key acts denied
+[PASS] T-SEC-05 Provisioning: v1 install files migrate to v2 (authority key added, secrets preserved, 0600 kept)
+[PASS] T-PERSIST-01 Anti-rollback persistence: restart restores the epoch floor and the revocation state -- floor=3 state file mode=0o600
+[PASS] T-PERSIST-02 Anti-rollback persistence: rolled-back state file rejected on load; stale save refused
+[PASS] T-PERSIST-03 Anti-rollback persistence: the application carries epoch floor and revocations across restarts -- epoch at restart=2
+[PASS] T-TELEM-01 Telemetry enforcement: dashboard payload equals independent recomputation from engine state at all 13 scenario steps -- mismatched steps: none
+[PASS] T-FORMAL-01 Formal groundwork: exhaustive state-space exploration, two-cell configuration, all five properties at every state -- states=3417 transitions=15103 violations=0
+[PASS] T-FORMAL-02 Formal groundwork: three-cell ring exploration + per-tick property assertions on randomised workloads -- ring states=3136 violations=0; seed 11 deliveries=318, seed 23 deliveries=375, per-tick violations=0
+[PASS] T-JOB-01 Job binding: driven LOAD/STORE executes under the cell's bound job; unbound and wrong-job denied
+[PASS] T-JOB-02 Standalone guard decision pinned: session traffic never drives G_i; endpoint machines carry the traffic; G_i operable standalone
+[PASS] T-RTL-01 RTL groundwork: guard admission module agrees with the golden model on all 10,000 published-workload cases -- compared=10000 agreements=10000 disagreements=0
+[PASS] T-TIMING-01 Timing analysis: admission decision constant-work (2 MACs, all scenarios); forwarding verification data-dependent (2/1/0) -- admission MACs=[2, 2, 2, 2, 2, 2], forwarding MACs={'valid attestations': 2, 'forged key attestation': 1, 'no key attestation issued': 0}
+[PASS] T-DEV-01 Device: connected but no agreement in force -> send denied and logged
+[PASS] T-DEV-02 Device: quota exhaustion stops the stream mid-stream (2 of 3 delivered)
+[PASS] T-DEV-03 Device: agreement expiry stops the stream; in-flight packet cleared, never delivered
+[PASS] T-DEV-04 Device: QUELL holds the packet without clearing it; restore delivers it
+[PASS] T-DEV-05 Device: revocation stops the device immediately; in-flight cleared; later sends denied
+[PASS] T-DEV-06 Device: epoch advance closes the device's sessions; a new-epoch agreement resumes delivery
+[PASS] T-DEV-07 Device: device-to-device delivery lands in the target device's inbox
+[PASS] T-DEV-08 Device lifecycle: connect w/o agreement denied; disconnect denied; reconnect + agreement delivers
+[PASS] T-SEC-01 Provisioning: two fresh installs generate different guard keys and tokens
+[PASS] T-SEC-02 Provisioning: the install file is created with 0600 permissions -- mode=0o600
+[PASS] T-SEC-03 Provisioning: an existing install reloads its own keys and token
+[PASS] T-SEC-04 Dashboard: control endpoints reject missing/wrong token; state leaks no token or key material
+========================================================================
+SUMMARY: 103/103 tests passed, 0 failed
