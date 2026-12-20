@@ -54,7 +54,7 @@ def default_install_path():
 
 class InstallSecrets:
     def __init__(self, guard_keys, access_token, created, path, created_now,
-                 authority_key=None, epoch_floor=1):
+                 authority_key=None, epoch_floor=1, revoked=()):
         self.guard_keys = guard_keys        # {cell_id: bytes}
         self.access_token = access_token    # str
         self.created = created              # ISO timestamp str
@@ -63,6 +63,13 @@ class InstallSecrets:
         self.authority_key = authority_key  # bytes, spec section 26
         self.epoch_floor = epoch_floor      # persisted epoch floor,
                                             # spec section 27
+        self.revoked = tuple(revoked)       # committed revocation
+                                            # identities, section 27:
+                                            # the install file is the
+                                            # second home of the
+                                            # revocation state, so a
+                                            # restored state file
+                                            # cannot drop them
 
 
 def _generate():
@@ -73,7 +80,8 @@ def _generate():
     return guard_keys, token, authority_key, created
 
 
-def _payload(guard_keys, token, authority_key, created, epoch_floor):
+def _payload(guard_keys, token, authority_key, created, epoch_floor,
+             revoked=()):
     return {
         "version": FILE_VERSION,
         "created": created,
@@ -81,6 +89,7 @@ def _payload(guard_keys, token, authority_key, created, epoch_floor):
         "access_token": token,
         "authority_key": authority_key.hex(),
         "epoch_floor": epoch_floor,
+        "revoked": [list(e) for e in revoked],
     }
 
 
@@ -100,6 +109,30 @@ def _write(path, payload, overwrite=False):
     os.chmod(path, 0o600)
 
 
+def validate_revocation_entry(entry):
+    """Validate one committed revocation identity (spec section
+    27): a 4-sequence (source, dest, epoch, job) with integer
+    cell/epoch fields (bools excluded) and a string job. Raises
+    ValueError on anything else -- the same fail-closed-at-load
+    rule RT-05 applied to the access token, extended to the
+    revocation set by red-team pass 3 (RT-10): an entry accepted
+    with a mistyped field loads cleanly and then never matches
+    the model's identity check, so the revocation it carries
+    silently stops binding."""
+    if isinstance(entry, (str, bytes)) \
+            or not isinstance(entry, (list, tuple)):
+        raise ValueError(f"revocation entry is malformed: {entry!r}")
+    entry = tuple(entry)
+    if len(entry) != 4:
+        raise ValueError(f"revocation entry is malformed: {entry!r}")
+    src, dst, epoch, job = entry
+    if any(isinstance(v, bool) or not isinstance(v, int)
+           for v in (src, dst, epoch)) \
+            or not isinstance(job, str):
+        raise ValueError(f"revocation entry is malformed: {entry!r}")
+    return entry
+
+
 def _read(path):
     # Tighten permissions on an existing file if they have loosened:
     # the install file must be owner-only.
@@ -107,6 +140,8 @@ def _read(path):
     if mode != 0o600:
         os.chmod(path, 0o600)
     data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("install file is malformed: not an object")
     version = data.get("version")
     if version not in (1, FILE_VERSION):
         raise ValueError(f"unsupported install file version: {version!r}")
@@ -116,7 +151,13 @@ def _read(path):
             or any(len(v) != KEY_BYTES for v in guard_keys.values()):
         raise ValueError("install file guard keys are malformed")
     token = data["access_token"]
+    if not isinstance(token, str) or not token:
+        raise ValueError("install file access token is malformed")
     created = data["created"]
+    if not isinstance(created, str):
+        raise ValueError("install file creation time is malformed")
+    revoked = [validate_revocation_entry(entry)
+               for entry in data.get("revoked", [])]
     if version == 1:
         # Migration: a v1 install file predates the agreement
         # authority and the persisted epoch floor. Generate the
@@ -125,26 +166,47 @@ def _read(path):
         # creation time are preserved exactly.
         authority_key = secrets.token_bytes(KEY_BYTES)
         _write(path, _payload(guard_keys, token, authority_key,
-                              created, 1), overwrite=True)
-        return guard_keys, token, authority_key, created, 1
+                              created, 1, revoked), overwrite=True)
+        return guard_keys, token, authority_key, created, 1, revoked
     authority_key = bytes.fromhex(data["authority_key"])
     if len(authority_key) != KEY_BYTES:
         raise ValueError("install file authority key is malformed")
     return guard_keys, token, authority_key, created, \
-        int(data.get("epoch_floor", 1))
+        int(data.get("epoch_floor", 1)), revoked
 
 
 def set_epoch_floor(path, floor):
     """Raise the persisted epoch floor in the install file (spec
     section 27). The floor only ever moves up: a lower or equal
     value leaves the file untouched. Returns the floor now stored."""
-    guard_keys, token, authority_key, created, current = _read(Path(path))
+    guard_keys, token, authority_key, created, current, revoked = \
+        _read(Path(path))
     if floor > current:
         _write(Path(path),
-               _payload(guard_keys, token, authority_key, created, floor),
+               _payload(guard_keys, token, authority_key, created, floor,
+                        revoked),
                overwrite=True)
         return floor
     return current
+
+
+def union_revoked(path, entries):
+    """Union revocation identities into the install file's committed
+    revocation set (spec section 27). The committed set only ever
+    grows; the state store unions it into every load, so a state
+    file restored from before a revocation cannot drop the
+    revocation -- defeating that takes rewriting both files, the
+    boundary section 27 states. Returns the committed set."""
+    guard_keys, token, authority_key, created, floor, revoked = \
+        _read(Path(path))
+    merged = sorted(set(revoked)
+                    | {validate_revocation_entry(e) for e in entries})
+    if merged != sorted(set(revoked)):
+        _write(Path(path),
+               _payload(guard_keys, token, authority_key, created, floor,
+                        merged),
+               overwrite=True)
+    return merged
 
 
 def load_or_create(path=None):
@@ -154,10 +216,11 @@ def load_or_create(path=None):
     access token may be shown to the operator)."""
     path = Path(path) if path is not None else default_install_path()
     if path.exists():
-        guard_keys, token, authority_key, created, floor = _read(path)
+        guard_keys, token, authority_key, created, floor, revoked = \
+            _read(path)
         return InstallSecrets(guard_keys, token, created, path, False,
                               authority_key=authority_key,
-                              epoch_floor=floor)
+                              epoch_floor=floor, revoked=revoked)
     guard_keys, token, authority_key, created = _generate()
     _write(path, _payload(guard_keys, token, authority_key, created, 1))
     return InstallSecrets(guard_keys, token, created, path, True,

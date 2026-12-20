@@ -1,5 +1,5 @@
 OCTIGARD V1 TEST SUITE -- stdlib only
-Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 upgrade + 2 completeness + 5 properties = 59) + V1 (13) + application (8 device + 5 security = 13) + evolution 2026-12-15 (19)
+Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 upgrade + 2 completeness + 5 properties = 59) + V1 (13) + application (8 device + 5 security = 13) + evolution 2026-12-15 (19) + red-team pass 1 (5) + daily development 2026-12-16 (1) + red-team pass 2 (3) + daily development 2026-12-17 (1) + external test 2026-12-17 (1) + red-team pass 3 (1) + red-team pass 4 (1) + daily development 2026-12-19 (1) + red-team pass 6 (1)
 ========================================================================
 [PASS] T-CORE-01 8 cells, 8x32-bit registers, 256 B memory, 56 routes
 [PASS] T-ALU-01 ALU ops modulo 2^32, directed cases incl. wraparound
@@ -91,6 +91,11 @@ Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 upgrade + 2 completen
 [PASS] T-JOB-01 Job binding: driven LOAD/STORE executes under the cell's bound job; unbound and wrong-job denied
 [PASS] T-JOB-02 Standalone guard decision pinned: session traffic never drives G_i; endpoint machines carry the traffic; G_i operable standalone
 [PASS] T-RTL-01 RTL groundwork: guard admission module agrees with the golden model on all 10,000 published-workload cases -- compared=10000 agreements=10000 disagreements=0
+[PASS] T-RTL-02 RTL groundwork: fabric forwarding module agrees with the golden model on all 4,096 exhaustive input combinations -- compared=4096 agreements=4096 disagreements=0 splits={'fwd': 4, 'move_ok': 1, 'quench_event': 2}
+[PASS] T-RTL-03 RTL groundwork: memory admission module agrees with the golden model on all 1,833 published-table and boundary-sweep cases -- compared=1833 agreements=1833 disagreements=0 splits={'authorised': 128}
+[PASS] T-RTL-04 RTL groundwork: guard state machine module agrees with the golden model on all 54 exhaustive resting-state x operation cases -- compared=54 agreements=54 disagreements=0 splits={'transitioned': 16, 'refused': 37, 'noop': 1} hardware-only=10/10
+[PASS] T-RTL-05 RTL groundwork: session/epoch module agrees with the golden model on all 244 published-workload cases -- compared=244 agreements=244 disagreements=0 splits={'tick_expiry_close': 24, 'advance_done': 72, 'advance_refused_order': 72, 'advance_denied_auth': 4}
+[PASS] T-RTL-06 RTL groundwork: region-table walk module agrees with the golden model on all 4,053 published-workload cases -- compared=4053 agreements=4053 disagreements=0 splits={'authorised': 302}
 [PASS] T-TIMING-01 Timing analysis: admission decision constant-work (2 MACs, all scenarios); forwarding verification data-dependent (2/1/0) -- admission MACs=[2, 2, 2, 2, 2, 2], forwarding MACs={'valid attestations': 2, 'forged key attestation': 1, 'no key attestation issued': 0}
 [PASS] T-DEV-01 Device: connected but no agreement in force -> send denied and logged
 [PASS] T-DEV-02 Device: quota exhaustion stops the stream mid-stream (2 of 3 delivered)
@@ -104,5 +109,17 @@ Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 upgrade + 2 completen
 [PASS] T-SEC-02 Provisioning: the install file is created with 0600 permissions -- mode=0o600
 [PASS] T-SEC-03 Provisioning: an existing install reloads its own keys and token
 [PASS] T-SEC-04 Dashboard: control endpoints reject missing/wrong token; state leaks no token or key material
+[PASS] T-RT-01 Red team: zero/negative/oversized declared size refused; quota charged exactly the packet size -- delivered=1 quota_used=4
+[PASS] T-RT-02 Red team: open on an open pair refused; live record and conservation stand -- again=None delivered=1 admitted=1 held=0 cleared=0
+[PASS] T-RT-03 Red team: device-layer re-open keeps the live record; quota not reset -- same record=True delivered=2
+[PASS] T-RT-04 Red team: revocation-set rollback via a restored state file is resisted -- loaded revoked=[[0, 1, 3, "'J'"]] re-established authorised=False
+[PASS] T-RT-05 Red team: short/empty keys and malformed install tokens refused at construction/load -- key refusals=[True, True, True] token refused=True
+[PASS] T-RT-06 Red team: re-issuance / quota change cannot resurrect a record unauthorised at establishment (persisted revocation, self-pair, destination fault) -- vectors resisted=[True, True, True, True, True]
+[PASS] T-RT-07 Red team: non-ASCII token header is rejected with 403, connection answered, server alive -- non-ascii token status=403 valid token status=200
+[PASS] T-RT-08 Red team: incomplete or over-complete guard-key provisioning refused at construction -- refusals=[True, True, True]
+[PASS] T-RT-09 External test: negative-quota agreement establishes unauthorised, nothing admitted or delivered -- authorised=False sent=False delivered=0
+[PASS] T-RT-10 Red team: malformed revocation entries refused at load/import; well-formed entries still bind -- refusals=[True, True, True, True, True, True, True] well-formed binds=True
+[PASS] T-RT-11 Red team: device inbox stamps each delivery with its own word, even on a deferred sync -- inbox=[{'tick': 1, 'from_cell': 0, 'seq': 0, 'word': 4369}, {'tick': 2, 'from_cell': 0, 'seq': 1, 'word': 8738}]
+[PASS] T-RT-13 Red team: memory accesses are bounded by the physical memory size; an oversized or negative region cannot grow or alias it -- MEM_BYTES=256 sizes=[256, 256, 256]
 ========================================================================
-SUMMARY: 103/103 tests passed, 0 failed
+SUMMARY: 120/120 tests passed, 0 failed

@@ -32,6 +32,16 @@ Contents:
     (T-FORMAL-*), job binding and the standalone-guard decision
     (T-JOB-*), the RTL guard pilot (T-RTL-01), and the decision-path
     timing analysis (T-TIMING-01).
+  - The daily-development RTL continuation of 2026-12-16 (spec
+    section 33): the fabric forwarding block (T-RTL-02).
+  - The daily-development RTL continuation of 2026-12-17 (spec
+    section 34): the memory admission block (T-RTL-03).
+  - The daily-development RTL continuation of 2026-12-18 (spec
+    section 35): the guard state machine block (T-RTL-04).
+  - The daily-development RTL continuation of 2026-12-19 (spec
+    section 36): the session / epoch block (T-RTL-05).
+  - The daily-development RTL continuation of 2026-12-20 (spec
+    section 37): the region-table walk block (T-RTL-06).
 
 Determinism: every randomised suite uses a fixed seed, stated in its
 test. The guard and memory suites assert their exact accepted/denied
@@ -1980,6 +1990,118 @@ def t_rtl_guard_pilot():
                f"disagreements={disagreements}")
 
 
+def t_rtl_fabric_forwarding():
+    """RTL groundwork, second block (spec 33): the fabric_forwarding
+    SystemVerilog module's decision logic, transliterated
+    bit-accurately, agrees with the golden model's live forwarding
+    decision and its fabric-phase B2 gate on all 4,096 combinations
+    of the decision's twelve boolean inputs -- the exhaustive input
+    space, with the model's exact splits (F = 1 in 4, move_ok in 1,
+    quench_event in 2) reproduced."""
+    from rtl.check_fabric_rtl import run_check
+    compared, agreements, disagreements, splits = run_check()
+    ok = (compared == 4096 and agreements == 4096
+          and disagreements == 0
+          and splits == {"fwd": 4, "move_ok": 1, "quench_event": 2})
+    report("T-RTL-02", "RTL groundwork: fabric forwarding module agrees with the golden model on all 4,096 exhaustive input combinations",
+           ok, f"compared={compared} agreements={agreements} "
+               f"disagreements={disagreements} splits={splits}")
+
+
+def t_rtl_memory_admission():
+    """RTL groundwork, third block (spec 34): the memory_admission
+    SystemVerilog module's decision logic, transliterated
+    bit-accurately and composed over the region table as its OR,
+    agrees with the golden model's Memory._authorised on all 1,833
+    cases of the published workload -- the model's published
+    two-region table (jobs J/K/X, addresses 0..260) plus a
+    single-region boundary sweep over interval edges, empty
+    regions, job mismatch and unaligned addresses -- with the
+    model's exact authorised split (128) reproduced."""
+    from rtl.check_memory_rtl import run_check
+    compared, agreements, disagreements, splits = run_check()
+    ok = (compared == 1833 and agreements == 1833
+          and disagreements == 0
+          and splits == {"authorised": 128})
+    report("T-RTL-03", "RTL groundwork: memory admission module agrees with the golden model on all 1,833 published-table and boundary-sweep cases",
+           ok, f"compared={compared} agreements={agreements} "
+               f"disagreements={disagreements} splits={splits}")
+
+
+def t_rtl_guard_state_machine():
+    """RTL groundwork, fourth block (spec 35): the
+    guard_state_machine SystemVerilog module's transition logic,
+    transliterated bit-accurately, agrees with the golden model's
+    Guard machine on all 54 cases of the exhaustive workload --
+    the six resting states x the nine operations -- comparing
+    resting state, refusal (the model's AssertionError) and the
+    exact visited-state sequence (the model's history delta) for
+    each case, with the model's exact outcome split (16
+    transitioned, 37 refused, 1 no-op) reproduced. The module's
+    CLEARING resting behaviour, unreachable in the model, is
+    pinned separately (10 hardware-only checks)."""
+    from rtl.check_guard_fsm_rtl import run_check
+    compared, agreements, disagreements, splits, hw = run_check()
+    ok = (compared == 54 and agreements == 54
+          and disagreements == 0
+          and splits == {"transitioned": 16, "refused": 37,
+                         "noop": 1}
+          and hw == 10)
+    report("T-RTL-04", "RTL groundwork: guard state machine module agrees with the golden model on all 54 exhaustive resting-state x operation cases",
+           ok, f"compared={compared} agreements={agreements} "
+               f"disagreements={disagreements} splits={splits} "
+               f"hardware-only={hw}/10")
+
+
+def t_rtl_session_epoch():
+    """RTL groundwork, fifth block (spec 36): the session_epoch
+    SystemVerilog module's lifetime logic, transliterated
+    bit-accurately, agrees with the golden model on all 244 cases
+    of the published workload -- tick operations over open x R_0 x
+    record epoch x chip epoch x in-flight (96), epoch advances with
+    the authority satisfied over open x record epoch x chip epoch
+    x new epoch x in-flight x R_0 (144), and epoch advances denied
+    by the authority (4) -- comparing open flag, R_n, chip epoch,
+    cleared count and cause, advance done and refusal for each
+    case, with the model's exact outcome split (24 tick expiry
+    closes, 72 advances done, 72 advances refused on ordering, 4
+    advances denied by the authority) reproduced."""
+    from rtl.check_session_epoch_rtl import run_check
+    compared, agreements, disagreements, splits = run_check()
+    ok = (compared == 244 and agreements == 244
+          and disagreements == 0
+          and splits == {"tick_expiry_close": 24, "advance_done": 72,
+                         "advance_refused_order": 72,
+                         "advance_denied_auth": 4})
+    report("T-RTL-05", "RTL groundwork: session/epoch module agrees with the golden model on all 244 published-workload cases",
+           ok, f"compared={compared} agreements={agreements} "
+               f"disagreements={disagreements} splits={splits}")
+
+
+def t_rtl_region_table_walk():
+    """RTL groundwork, sixth block (spec 37): the
+    region_table_walk SystemVerilog module's walk logic,
+    transliterated bit-accurately, agrees with the golden model
+    on all 4,053 cases of the published workload -- five tables
+    (empty, single-region, the published two-region table, three
+    overlapping regions, and a table with an empty region, a gap
+    and two regions over one interval under different jobs) x
+    jobs {J, K, X} x addresses 0..260 (3,915), plus a full
+    eight-slot tiling table x jobs {J, K} x 69 addresses (138) --
+    comparing authorised against Memory._authorised over the
+    whole table and the first-hit index against the first region
+    that admits on its own, in table order, with the model's
+    exact authorised split (302) reproduced."""
+    from rtl.check_region_table_rtl import run_check
+    compared, agreements, disagreements, splits = run_check()
+    ok = (compared == 4053 and agreements == 4053
+          and disagreements == 0
+          and splits == {"authorised": 302})
+    report("T-RTL-06", "RTL groundwork: region-table walk module agrees with the golden model on all 4,053 published-workload cases",
+           ok, f"compared={compared} agreements={agreements} "
+               f"disagreements={disagreements} splits={splits}")
+
+
 def t_timing_decision_paths():
     """Model-level timing analysis (spec 32): the admission
     decision is constant-work -- exactly 2 MACs and 2 compares in
@@ -2467,12 +2589,471 @@ def t_sec_control_endpoints_require_token():
         server.server_close()
 
 
+# ==========================================================================
+# RED-TEAM PASS 1 (2026-12-15) -- regression tests for the confirmed
+# findings. Each test is the attack, re-run against the patched code:
+# it must now fail. Full record: ~/workspace/octigard/RED-TEAM-LOG.md.
+# ==========================================================================
+
+def t_rt_nbytes_lie_refused():
+    """RT C2/C3: a request declaring a size other than the packet's
+    fixed 4 bytes is refused by send, so a packet can never move on
+    quota it did not account for (zero-size) or inflate the account
+    (negative size)."""
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=4)      # room for exactly one packet
+    rec = chip.open_session(ag)
+    zero = make_request(ag, seq=0, tick=0); zero.nbytes = 0
+    neg = make_request(ag, seq=0, tick=0); neg.nbytes = -400
+    big = make_request(ag, seq=0, tick=0); big.nbytes = 8192
+    refused = (chip.send(zero, 1) is False and chip.send(neg, 1) is False
+               and chip.send(big, 1) is False)
+    honest = chip.send(make_request(ag, seq=0, tick=0), 1)
+    chip.tick()
+    second = chip.send(make_request(ag, seq=1, tick=chip.tick_count), 2)
+    ok = (refused and honest and chip.packets_delivered == 1
+          and rec.quota_used == WORD_BYTES and second is False
+          and chip.quota_invariant_held)
+    report("T-RT-01", "Red team: zero/negative/oversized declared size refused; quota charged exactly the packet size",
+           ok, f"delivered={chip.packets_delivered} quota_used={rec.quota_used}")
+
+
+def t_rt_open_on_open_refused():
+    """RT C4/C5: opening a session on a pair whose record is open is
+    refused; the live record (quota account, in-flight packet)
+    stands, and packet conservation (section 29, P5) holds."""
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=8)
+    rec = chip.open_session(ag)
+    chip.send(make_request(ag, seq=0, tick=0), 0xA)
+    again = chip.open_session(make_agreement(0, 1, quota=8))
+    same = chip.sessions[(0, 1)] is rec and rec.quota_used == 4
+    chip.tick()
+    held = chip.held_packets()
+    cleared = sum(chip.packets_cleared.values())
+    conserved = (chip.packets_admitted
+                 == chip.packets_delivered + held + cleared)
+    ok = (again is None and same and chip.packets_delivered == 1
+          and conserved)
+    report("T-RT-02", "Red team: open on an open pair refused; live record and conservation stand",
+           ok, f"again={again} delivered={chip.packets_delivered} "
+               f"admitted={chip.packets_admitted} held={held} cleared={cleared}")
+
+
+def t_rt_device_reopen_keeps_record():
+    """RT C6: the device layer's re-open of a live pair returns the
+    existing record; the quota account is not reset."""
+    chip = Chip()
+    net = DeviceNetwork(chip)
+    net.add_device("PHONE-1", "PHONE", 0)
+    net.connect("PHONE-1")
+    r1 = net.open_agreement("PHONE-1", 1, quota=8)
+    for w in (1, 2):
+        net.send("PHONE-1", 1, w)
+        chip.tick()
+    r2 = net.open_agreement("PHONE-1", 1, quota=8)
+    third = net.send("PHONE-1", 1, 3)
+    ok = (r2 is r1 and r1.quota_used == 8 and third is False
+          and chip.packets_delivered == 2)
+    report("T-RT-03", "Red team: device-layer re-open keeps the live record; quota not reset",
+           ok, f"same record={r2 is r1} delivered={chip.packets_delivered}")
+
+
+def t_rt_revocation_rollback_resisted():
+    """RT F2: a state file restored with the same epoch floor but an
+    emptied revocation set no longer drops the revocation -- the
+    install file's committed set is unioned back in on load, and the
+    revoked identity still establishes unauthorised."""
+    import json as _json
+    with tempfile.TemporaryDirectory() as d:
+        install = os.path.join(d, "install.json")
+        load_or_create(install)
+        store = StateStore(install)
+        store.save({"epoch_floor": 3, "revoked": [[0, 1, 3, "'J'"]]})
+        data = _json.loads(store.state_path.read_text())
+        data["revoked"] = []
+        store.state_path.write_text(_json.dumps(data))
+        loaded = store.load()
+        chip = Chip()
+        chip.import_protected_state(loaded)
+        rec = chip.open_session(make_agreement(0, 1, job="J", epoch=3))
+    ok = (loaded["revoked"] == [[0, 1, 3, "'J'"]]
+          and rec is not None and not rec.authorised)
+    report("T-RT-04", "Red team: revocation-set rollback via a restored state file is resisted",
+           ok, f"loaded revoked={loaded['revoked']} "
+               f"re-established authorised={rec.authorised if rec else None}")
+
+
+def t_rt_key_validation():
+    """RT B5/F9: the model refuses a non-32-byte authority or guard
+    key (an empty authority key would make every proof publicly
+    computable), and provisioning refuses an install file whose
+    access token is not a string."""
+    import json as _json
+    raised = []
+    for build in (lambda: Chip(authority_key=b""),
+                  lambda: Chip(authority_key=b"short"),
+                  lambda: Chip(guard_keys={i: b"x" * 8
+                                           for i in range(8)})):
+        try:
+            build()
+            raised.append(False)
+        except ValueError:
+            raised.append(True)
+    token_rejected = False
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "install.json")
+        load_or_create(path)
+        data = _json.loads(open(path).read())
+        data["access_token"] = 12345
+        with open(path, "w") as fh:
+            fh.write(_json.dumps(data))
+        try:
+            load_or_create(path)
+        except ValueError:
+            token_rejected = True
+    ok = all(raised) and token_rejected
+    report("T-RT-05", "Red team: short/empty keys and malformed install tokens refused at construction/load",
+           ok, f"key refusals={raised} token refused={token_rejected}")
+
+
+# ==========================================================================
+# RED-TEAM PASS 2 (2026-12-16) -- regression tests for the confirmed
+# findings. Each test is the attack, re-run against the patched code:
+# it must now fail. Full record: ~/workspace/octigard/RED-TEAM-LOG.md.
+# ==========================================================================
+
+def t_rt_reissue_no_resurrection():
+    """RT-06: re-issuance (and a quota change, which re-issues) must
+    recompute authorisation on the establishment terms -- LV AND LC
+    AND the section 27 persisted-revocation set. Pre-patch,
+    _do_reissue checked LV only: a persisted-revoked identity, a
+    self-pair (LC G failure) and a destination-fault record (LC S
+    failure), all established unauthorised, were re-authorised by
+    reissue_attestations / set_quota and DELIVERED."""
+    outcomes = []
+
+    # (a) persisted revocation (spec section 27), via reissue
+    chip = Chip()
+    chip.import_protected_state(
+        {"epoch_floor": 1, "revoked": [[0, 1, 1, repr("J")]]})
+    ag = make_agreement(0, 1, quota=4096, job="J", epoch=1)
+    rec = chip.open_session(ag)
+    reissued = chip.reissue_attestations((0, 1))
+    sent = chip.send(make_request(ag, seq=rec.next_seq,
+                                  tick=chip.tick_count), 0x21)
+    chip.tick()
+    outcomes.append(not rec.authorised and reissued is False
+                    and not sent and chip.packets_delivered == 0)
+
+    # (b) persisted revocation, via set_quota (which re-issues)
+    chip = Chip()
+    chip.import_protected_state(
+        {"epoch_floor": 1, "revoked": [[0, 1, 1, repr("J")]]})
+    ag = make_agreement(0, 1, quota=4096, job="J", epoch=1)
+    rec = chip.open_session(ag)
+    quota_done = chip.set_quota((0, 1), 8192)
+    sent = chip.send(make_request(ag, seq=rec.next_seq,
+                                  tick=chip.tick_count), 0x22)
+    chip.tick()
+    outcomes.append(not rec.authorised and quota_done is False
+                    and not sent and chip.packets_delivered == 0)
+
+    # (c) self-pair: LC's G term failed at establishment
+    chip = Chip()
+    ag = make_agreement(0, 0, quota=4096, job="J", epoch=1)
+    rec = chip.open_session(ag)
+    reissued = chip.reissue_attestations((0, 0))
+    sent = chip.send(make_request(ag, seq=rec.next_seq,
+                                  tick=chip.tick_count), 0x23)
+    chip.tick()
+    outcomes.append(not rec.authorised and reissued is False
+                    and not sent and chip.packets_delivered == 0)
+
+    # (d) destination fault: LC's S term failed at establishment
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=4096, job="J", epoch=1)
+    rec = chip.open_session(ag, dst_fault=True)
+    reissued = chip.reissue_attestations((0, 1))
+    sent = chip.send(make_request(ag, seq=rec.next_seq,
+                                  tick=chip.tick_count), 0x24)
+    chip.tick()
+    outcomes.append(not rec.authorised and reissued is False
+                    and not sent and chip.packets_delivered == 0)
+
+    # (e) sanity: a record authorised at establishment still
+    # re-issues and delivers (the patch must not break re-issuance)
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=4096, job="J", epoch=1)
+    rec = chip.open_session(ag)
+    reissued = chip.reissue_attestations((0, 1))
+    sent = chip.send(make_request(ag, seq=rec.next_seq,
+                                  tick=chip.tick_count), 0x25)
+    chip.tick()
+    outcomes.append(rec.authorised and reissued is True and sent
+                    and chip.packets_delivered == 1)
+
+    ok = all(outcomes)
+    report("T-RT-06", "Red team: re-issuance / quota change cannot resurrect a record unauthorised at establishment (persisted revocation, self-pair, destination fault)",
+           ok, f"vectors resisted={outcomes}")
+
+
+def t_rt_nonascii_token_rejected():
+    """RT-07: a control request whose token header carries a
+    non-ASCII character must get a 403 response. Pre-patch,
+    hmac.compare_digest on str raised TypeError outside the
+    handler's error path and the connection was dropped with no
+    response at all."""
+    keys = {i: bytes([i + 1]) * 32 for i in range(8)}
+    secrets_obj = InstallSecrets(keys, "test-token-123", "now", None, False)
+    app = OctigardApp(secrets_obj, seed_devices=False)
+    server = make_server(app, "127.0.0.1", 0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        def post(token):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request("POST", "/api/tick", json.dumps({"n": 1}),
+                             {"Content-Type": "application/json",
+                              "X-Octigard-Token": token})
+                resp = conn.getresponse()
+                resp.read()
+                return resp.status
+            finally:
+                conn.close()
+
+        status = None
+        try:
+            status = post("tok\xe9n")
+        except Exception:
+            status = None     # connection dropped without a response
+        alive = post("test-token-123")
+        ok = status == 403 and alive == 200
+        report("T-RT-07", "Red team: non-ASCII token header is rejected with 403, connection answered, server alive",
+               ok, f"non-ascii token status={status} valid token status={alive}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def t_rt_guard_key_set_complete():
+    """RT-08: the model refuses a guard-key provisioning that does
+    not cover exactly the eight cells. Pre-patch, a partial set was
+    accepted at construction and the first establishment on an
+    unprovisioned cell raised KeyError instead of the chip failing
+    closed at construction (provisioning._read already requires
+    the full set; the model did not)."""
+    refused = []
+    for keys in ({0: b"k" * 32},
+                 {i: b"k" * 32 for i in range(7)},
+                 {i: b"k" * 32 for i in range(9)}):
+        try:
+            Chip(guard_keys=keys)
+            refused.append(False)
+        except ValueError:
+            refused.append(True)
+    ok = all(refused)
+    report("T-RT-08", "Red team: incomplete or over-complete guard-key provisioning refused at construction",
+           ok, f"refusals={refused}")
+
+
+def t_rt_negative_quota():
+    """RT-09 (external test, Grok Test Set 2, 2026-12-17): an
+    agreement carrying a negative authorised quota established
+    authorised pre-patch; every admission then failed arithmetically
+    (fail-closed, nothing delivered), but the record itself reported
+    authorised. Post-patch the record establishes unauthorised, the
+    same disposition as every other invalid establishment."""
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=-1, job="J", epoch=chip.epoch)
+    rec = chip.open_session(ag)
+    sent = chip.send(make_request(ag), 7)
+    chip.run_until_idle()
+    ok = (rec is not None and not rec.authorised and not sent
+          and chip.packets_delivered == 0)
+    report("T-RT-09", "External test: negative-quota agreement establishes unauthorised, nothing admitted or delivered",
+           ok, f"authorised={rec.authorised if rec is not None else None} "
+               f"sent={sent} delivered={chip.packets_delivered}")
+
+
+def t_rt_revocation_entry_validation():
+    """RT-10 (red-team pass 3, 2026-12-17): revocation identities in
+    the protected-state files and at the model's import boundary
+    were checked for length only (install file) or not at all
+    (state file, Chip.import_protected_state). A hand-edited entry
+    with a string source cell loaded cleanly and then never matched
+    the integer-keyed identity check, so the revocation silently
+    stopped binding -- the identity established authorised. The
+    RT-05 rule (malformed install data fails closed at load) now
+    covers revocation entries at all three layers: every entry must
+    be (int, int, int, str), bools excluded, or the load/import
+    raises ValueError. A well-formed entry still loads and binds."""
+    import json as _json
+    from pathlib import Path
+    refusals = []
+
+    def refused(fn):
+        try:
+            fn()
+            return False
+        except ValueError:
+            return True
+        except Exception:
+            return False
+
+    with tempfile.TemporaryDirectory() as d:
+        install = os.path.join(d, "install.json")
+        load_or_create(install)
+        store = StateStore(install)
+        store.save({"epoch_floor": 3, "revoked": [[0, 1, 3, "'J'"]]})
+        good_state = store.state_path.read_text()
+        good_install = Path(install).read_text()
+
+        # (a) install file: string-typed source cell in an entry
+        data = _json.loads(good_install)
+        data["revoked"] = [["0", 1, 3, "'J'"]]
+        Path(install).write_text(_json.dumps(data))
+        refusals.append(refused(lambda: load_or_create(install)))
+        Path(install).write_text(good_install)
+
+        # (b) state file: entry of the wrong length
+        data = _json.loads(good_state)
+        data["revoked"] = [[0, 1]]
+        store.state_path.write_text(_json.dumps(data))
+        refusals.append(refused(lambda: store.load()))
+
+        # (c) state file: entry given as a bare string
+        data = _json.loads(good_state)
+        data["revoked"] = ["abcd"]
+        store.state_path.write_text(_json.dumps(data))
+        refusals.append(refused(lambda: store.load()))
+
+        # (d) state file: top level is not an object
+        store.state_path.write_text(_json.dumps([1, 2, 3]))
+        refusals.append(refused(lambda: store.load()))
+        store.state_path.write_text(good_state)
+
+        # (e) model import: malformed entries refused there too
+        chip = Chip()
+        refusals.append(refused(
+            lambda: chip.import_protected_state(
+                {"epoch_floor": 1, "revoked": [[0, 1]]})))
+        refusals.append(refused(
+            lambda: chip.import_protected_state(
+                {"epoch_floor": 1, "revoked": ["abcd"]})))
+        refusals.append(refused(
+            lambda: chip.import_protected_state(
+                {"epoch_floor": 1, "revoked": [[True, 1, 1, "'J'"]]})))
+
+        # sanity: the well-formed state still loads, and its
+        # revocation still binds at establishment
+        loaded = store.load()
+        chip2 = Chip()
+        chip2.import_protected_state(loaded)
+        rec = chip2.open_session(make_agreement(0, 1, job="J", epoch=3))
+        binds = rec is not None and not rec.authorised
+    ok = all(refusals) and binds
+    report("T-RT-10", "Red team: malformed revocation entries refused at load/import; well-formed entries still bind",
+           ok, f"refusals={refusals} well-formed binds={binds}")
+
+
+def t_rt_inbox_word_attribution():
+    """RT-11 (red-team pass 4, 2026-12-18): DeviceNetwork.sync_inboxes
+    read the delivered word from the destination memory's received
+    record, which holds only the LATEST word per source cell. When
+    two deliveries from the same pair landed before a sync, every
+    inbox entry from that pair was stamped with the latest word --
+    the entry for seq 0 reported a word that was never delivered
+    under seq 0. The engine delivered both words correctly (delivery
+    log and received record exact); the device layer's per-delivery
+    telemetry fabricated the earlier word. The chip now records the
+    word of each delivery beside the delivery log, and the inbox is
+    built from that record."""
+    chip = Chip()
+    net = DeviceNetwork(chip)
+    net.add_device("PHONE-1", "PHONE", 0)
+    net.add_device("CAMERA-1", "CAMERA", 2)
+    net.connect("PHONE-1")
+    net.connect("CAMERA-1")
+    net.open_agreement("PHONE-1", "CAMERA-1")
+    net.send("PHONE-1", "CAMERA-1", 0x1111)
+    chip.tick()
+    net.send("PHONE-1", "CAMERA-1", 0x2222)
+    chip.tick()
+    net.sync_inboxes()          # one sync, after both deliveries
+    inbox = net.get("CAMERA-1").inbox
+    ok = (chip.packets_delivered == 2 and len(inbox) == 2
+          and inbox[0]["seq"] == 0 and inbox[0]["word"] == 0x1111
+          and inbox[1]["seq"] == 1 and inbox[1]["word"] == 0x2222)
+    report("T-RT-11", "Red team: device inbox stamps each delivery with its own word, even on a deferred sync",
+           ok, f"inbox={inbox}")
+
+
+def t_rt_memory_physical_bound():
+    """RT-13 (red-team pass 6, 2026-12-20): Memory._authorised checked
+    a region's interval only, never the physical memory size, and
+    Memory.write used an unbounded slice assignment. A region defined
+    past MEM_BYTES (or from a negative start) therefore authorised
+    accesses outside the 256-byte memory: the write silently GREW the
+    bytearray and the word landed at the append point, readable at a
+    different address than the one addressed -- silent corruption and
+    cross-address aliasing through the sanctioned compute path. The
+    physical bound now gates every access: an address outside
+    [0, MEM_BYTES) fails closed whatever the region table claims,
+    and the memory never changes size."""
+    from octigard import MEM_BYTES
+    ok = True
+    # Region claiming far more than the physical memory.
+    mem = Memory(0)
+    mem.add_region("J", 0, 4096, 1)
+    ok &= mem.write(None, 1000, 0xDEADBEEF, "J", "J") is False
+    ok &= len(mem.data) == MEM_BYTES
+    ok &= mem.read(None, 1000, "J", "J") is None
+    ok &= mem.read(None, 256, "J", "J") is None   # no aliased word
+    # Region straddling the top of memory: the in-bounds word works,
+    # the word starting at MEM_BYTES does not.
+    mem2 = Memory(0)
+    mem2.add_region("J", 252, 8, 1)
+    ok &= mem2.write(None, 252, 0xAA, "J", "J") is True
+    ok &= mem2.read(None, 252, "J", "J") == 0xAA
+    ok &= mem2.write(None, 256, 0xBB, "J", "J") is False
+    ok &= len(mem2.data) == MEM_BYTES
+    # Negative-start region cannot authorise a negative address.
+    mem3 = Memory(0)
+    mem3.add_region("J", -64, 128, 1)
+    ok &= mem3.write(None, -4, 0x99, "J", "J") is False
+    ok &= len(mem3.data) == MEM_BYTES
+    # The driven compute path: a STORE to an out-of-physical address
+    # under a bound job and an oversized region executes nothing.
+    chip = Chip()
+    chip.memories[0].add_region("J", 0, 4096, 1)
+    chip.bind_job(0, "J")
+    chip.drive(0, ("MOVI", 1, 1000))
+    chip.drive(0, ("MOVI", 2, 0x1234))
+    chip.drive(0, ("STORE", 2, 1))
+    chip.tick()
+    ok &= len(chip.memories[0].data) == MEM_BYTES
+    ok &= chip.cpus[0].instructions_executed == 2   # MOVIs only
+    report("T-RT-13", "Red team: memory accesses are bounded by the physical memory size; an oversized or negative region cannot grow or alias it",
+           ok, f"MEM_BYTES={MEM_BYTES} sizes={[len(m.data) for m in (mem, mem2, mem3)]}")
+
+
 def main():
     print("OCTIGARD V1 TEST SUITE -- stdlib only")
     print("Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 "
           "upgrade + 2 completeness + 5 properties = 59) + V1 (13) "
           "+ application (8 device + 5 security = 13) "
-          "+ evolution 2026-12-15 (19)")
+          "+ evolution 2026-12-15 (19) + red-team pass 1 (5)"
+          " + daily development 2026-12-16 (1)"
+          " + red-team pass 2 (3)"
+          " + daily development 2026-12-17 (1)"
+          " + external test 2026-12-17 (1)"
+          " + red-team pass 3 (1)"
+          " + red-team pass 4 (1)"
+          " + daily development 2026-12-19 (1)"
+          " + red-team pass 6 (1)")
     print("=" * 72)
     # v0.6 regression
     t_core()
@@ -2568,6 +3149,11 @@ def main():
     t_job_binding()
     t_standalone_guard_decision()
     t_rtl_guard_pilot()
+    t_rtl_fabric_forwarding()
+    t_rtl_memory_admission()
+    t_rtl_guard_state_machine()
+    t_rtl_session_epoch()
+    t_rtl_region_table_walk()
     t_timing_decision_paths()
     # Application: device layer + provisioning/dashboard security
     t_dev_no_agreement_denied()
@@ -2582,6 +3168,23 @@ def main():
     t_sec_key_file_permissions()
     t_sec_keys_persist_per_install()
     t_sec_control_endpoints_require_token()
+    # Red-team pass 1 regression tests
+    t_rt_nbytes_lie_refused()
+    t_rt_open_on_open_refused()
+    t_rt_device_reopen_keeps_record()
+    t_rt_revocation_rollback_resisted()
+    t_rt_key_validation()
+    # Red-team pass 2 regression tests
+    t_rt_reissue_no_resurrection()
+    t_rt_nonascii_token_rejected()
+    t_rt_guard_key_set_complete()
+    # External test regression tests (Grok Test Set 2, 2026-12-17)
+    t_rt_negative_quota()
+    # Red-team pass 3 regression tests
+    t_rt_revocation_entry_validation()
+    # Red-team pass 4 regression tests
+    t_rt_inbox_word_attribution()
+    t_rt_memory_physical_bound()
     print("=" * 72)
     passed = sum(1 for r in RESULTS if r[2])
     failed = [r for r in RESULTS if not r[2]]

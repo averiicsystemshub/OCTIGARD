@@ -109,7 +109,13 @@ class OctigardApp:
     def check_token(self, presented):
         if presented is None:
             return False
-        return hmac.compare_digest(str(presented), self._token)
+        # Compare as bytes: compare_digest on str raises TypeError
+        # for a non-ASCII presented token, and that exception
+        # escaped the handler's error path -- the connection was
+        # dropped with no response instead of a 403 (red-team
+        # pass 2, RT-07).
+        return hmac.compare_digest(str(presented).encode("utf-8"),
+                                   str(self._token).encode("utf-8"))
 
     # -- state snapshot (engine-produced telemetry only) ---------------------
     def snapshot(self):

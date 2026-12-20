@@ -100,9 +100,6 @@ class Device:
         return True
 
     # -- state, derived from the engine ----------------------------------
-    def session_to(self, dst_cell):
-        return self.network.chip.sessions.get((self.cell, dst_cell))
-
     def status(self):
         chip = self.network.chip
         sessions = []
@@ -201,6 +198,17 @@ class DeviceNetwork:
                                   ag.classification, ag.quota, ag.expiry)
         rec = self.chip.open_session(ag, proof=proof)
         if rec is None:
+            existing = self.chip.sessions.get((ag.source, ag.dest))
+            if existing is not None and existing.open:
+                # The model refuses to replace a live record
+                # (red-team pass 1, C4/C5/C6): the agreement already
+                # in force on this pair is the agreement.
+                self._log("DEVICE AGREEMENT",
+                          f"{device_id} -> cell {dst}: agreement already "
+                          f"open on this pair; the live record stands "
+                          f"(quota {existing.agreement.quota}, "
+                          f"used {existing.quota_used})")
+                return existing
             self._log("DEVICE AGREEMENT DENIED",
                       f"{device_id} -> cell {dst}: authority "
                       f"authorisation failed (spec section 26)")
@@ -299,15 +307,20 @@ class DeviceNetwork:
     def sync_inboxes(self):
         """Fold new engine deliveries into device inboxes. Delivery is
         an engine fact (chip.delivery_log); a device whose cell is the
-        destination observes the delivered word from the destination
-        cell's delivered-data record."""
+        destination observes the word that delivery carried, from the
+        engine's per-delivery word record (chip.delivery_words)."""
         log = self.chip.delivery_log
         while self._log_cursor < len(log):
             tick, (src, dst), seq, _t_exp, _issue = log[self._log_cursor]
+            # The word of THIS delivery, from the engine's per-delivery
+            # record -- not from the destination's delivered-data
+            # record, which holds only the latest word per source and
+            # would stamp an earlier delivery with a later word when
+            # the sync runs after both (red-team pass 4, RT-11).
+            word = self.chip.delivery_words[self._log_cursor]
             self._log_cursor += 1
             dev_id = self.device_on_cell(dst)
             if dev_id is not None:
-                word = self.chip.memories[dst].received.get(src)
                 self.devices[dev_id].inbox.append(
                     {"tick": tick, "from_cell": src, "seq": seq, "word": word})
                 self._log("DEVICE DELIVERED",

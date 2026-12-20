@@ -1,2 +1,2 @@
-include LICENCE.md TERMS-OF-USE.md INDEX.md README.md INSTALL.md install.sh OCTIGARD-V1-SPEC.md BUILD-NOTES-V1.md
+include LICENCE.md TERMS-OF-USE.md INDEX.md README.md INSTALL.md install.sh install.bat install.ps1 OCTIGARD-V1-SPEC.md BUILD-NOTES-V1.md
 recursive-include docs *.md

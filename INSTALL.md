@@ -26,10 +26,18 @@ python3 --version        # 3.10 or newer
 From the V1 directory:
 
 ```bash
-./install.sh
+./install.sh                 # Mac and Linux
 ```
 
-The script creates a virtual environment in `./.venv`, installs the OCTIGARD package into it, provisions the installation (see PROVISIONING below), and prints the launch command. Two environment variables change where things live: `OCTIGARD_VENV` (the virtualenv path) and `OCTIGARD_HOME` (the directory holding the install file).
+```bat
+install.bat                  :: Windows, Command Prompt
+```
+
+```powershell
+.\install.ps1                # Windows, PowerShell
+```
+
+The script creates a virtual environment in `./.venv`, installs the OCTIGARD package into it, provisions the installation (see PROVISIONING below), and prints the launch command. Two environment variables change where things live: `OCTIGARD_VENV` (the virtualenv path) and `OCTIGARD_HOME` (the directory holding the install file). On Windows the launch command is `.venv\Scripts\octigard.exe` and the dashboard address is the same, `http://127.0.0.1:8770/`.
 
 ### Option B — pip
 
@@ -130,10 +138,10 @@ Run the verification suite from the V1 directory. It is the check that the files
 Expected result — exit code 0, and the final line:
 
 ```
-SUMMARY: 103/103 tests passed, 0 failed
+SUMMARY: 120/120 tests passed, 0 failed
 ```
 
-What the 103 tests cover: the 59 CELL-8 v0.7 behaviours carried over (admission, guards, revocation, expiry, quota, fabric, the C2B layer, whole-system properties under adversarial workloads); 13 V1 tests (calibrated defaults and sizing rules, reset, the U_e definition, γ calibration, the G-13 attestation mechanism — valid attestation accepted; forged, tampered, wrong-key, expired, and cross-epoch replayed attestations all denied fail-closed); 8 device-layer tests (the behaviour table above, exercised through the device API); 5 provisioning/security tests; and the 19 evolution tests of 2026-12-15: attestation re-issuance (3), agreement authority (5), anti-rollback persistence (3), telemetry enforcement against an independent recomputation (1), formal-property groundwork — exhaustive state-space exploration plus per-tick assertions (2), job binding and the standalone-guard decision (2), the RTL guard pilot's 10,000-case agreement check (1), and the decision-path timing analysis (1).
+What the 120 tests cover: the 59 CELL-8 v0.7 behaviours carried over (admission, guards, revocation, expiry, quota, fabric, the C2B layer, whole-system properties under adversarial workloads); 13 V1 tests (calibrated defaults and sizing rules, reset, the U_e definition, γ calibration, the G-13 attestation mechanism — valid attestation accepted; forged, tampered, wrong-key, expired, and cross-epoch replayed attestations all denied fail-closed); 8 device-layer tests (the behaviour table above, exercised through the device API); 5 provisioning/security tests; the 19 evolution tests of 2026-12-15, and the red-team, external-test and RTL tests added 16–20 December 2026. The evolution tests: attestation re-issuance (3), agreement authority (5), anti-rollback persistence (3), telemetry enforcement against an independent recomputation (1), formal-property groundwork — exhaustive state-space exploration plus per-tick assertions (2), job binding and the standalone-guard decision (2), the RTL guard pilot's 10,000-case agreement check (1), and the decision-path timing analysis (1).
 
 The suite's randomised sections use fixed seeds and assert exact counts, so their results are reproducible claims. `TEST-RESULTS-V1.txt` records the shipped run.
 
@@ -220,7 +228,7 @@ By design. Attestations are epoch-bound; open a fresh agreement in the new epoch
 Also by design — reset is the full power-on state (see RESET AND EPOCHS). Re-create regions and agreements. Devices stay connected.
 
 **The test suite fails**
-First re-copy the directory and re-run: the shipped result is 103/103 with exit code 0. Then check your Python is 3.10+. A failure that survives both is a genuine finding — that is what the evaluation licence invites you to report, with the failing test line and your Python version.
+First re-copy the directory and re-run: the shipped result is 120/120 with exit code 0. Then check your Python is 3.10+. A failure that survives both is a genuine finding — that is what the evaluation licence invites you to report, with the failing test line and your Python version.
 
 ## SCOPE — WHAT V1 IS AND IS NOT
 
@@ -228,7 +236,7 @@ First re-copy the directory and re-run: the shipped result is 103/103 with exit 
 
 **V1 does not connect to physical user devices.** The devices in V1 (PHONE, LAPTOP, CAMERA, SENSOR, ACTUATOR) are simulated devices inside the software, attached to the model's cells. There is no driver, no device agent, no firmware, no flashing step, and no hardware interface of any kind in V1, and OCTIGARD V1 cannot see, configure, or affect real phones, computers, vehicles, or any other equipment it might one day be built into. The dashboard is the management interface for the software model — not for any physical device.
 
-**V1 is not silicon.** No RTL exists; no synthesis, physical design, or fabrication has been run; no hardware performance, power, area, or timing figure is claimed. The G-13 attestation mechanism is implemented **at model level**: it demonstrates the attestation logic in software and is not a silicon provisioning scheme, has not been independently security-reviewed, and supports no claim about real key storage or physical attack. The per-install provisioning in this guide is software hygiene for the evaluation software itself — it is not the silicon provisioning scheme. Formal verification, side-channel evaluation, anti-rollback persistence, and telemetry enforcement remain open and are listed as such in the specification (§25).
+**V1 is not silicon.** RTL groundwork exists for four blocks (guard admission, fabric forwarding, memory admission, guard state machine), each checked bit-accurately against the golden model; no synthesis, physical design, or fabrication has been run; no hardware performance, power, area, or timing figure is claimed. The G-13 attestation mechanism is implemented **at model level**: it demonstrates the attestation logic in software and is not a silicon provisioning scheme, has not been independently security-reviewed, and supports no claim about real key storage or physical attack. The per-install provisioning in this guide is software hygiene for the evaluation software itself — it is not the silicon provisioning scheme. Formal verification, side-channel evaluation, anti-rollback persistence, and telemetry enforcement remain open and are listed as such in the specification (§25).
 
 What V1 does establish is behavioural: a complete, precise definition of the design that an RTL team can implement from, and that any evaluator can install, run, drive, and attempt to break in software — with a test suite whose counts are reproducible claims.
 

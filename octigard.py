@@ -182,11 +182,21 @@ class Memory:
         return False
 
     def read(self, cpu, addr, region_job, job):
+        # The physical bound gates every access, whatever the region
+        # table claims: a region defined past MEM_BYTES (or from a
+        # negative start) previously authorised accesses outside the
+        # memory, whose slice semantics silently grew the bytearray
+        # and aliased the word to the append point (red-team pass 6,
+        # RT-13). An address outside [0, MEM_BYTES) fails closed.
+        if addr < 0 or addr + 4 > MEM_BYTES:
+            return None
         if not self._authorised(job, addr):
             return None
         return int.from_bytes(self.data[addr:addr + 4], "little")
 
     def write(self, cpu, addr, value, region_job, job):
+        if addr < 0 or addr + 4 > MEM_BYTES:
+            return False
         if not self._authorised(job, addr):
             return False
         self.data[addr:addr + 4] = (value & MASK).to_bytes(4, "little")
@@ -295,6 +305,27 @@ class Packet:
     @property
     def nbytes(self):
         return WORD_BYTES
+
+
+def _revocation_identity(entry):
+    """Validate one persisted revocation identity (spec section 27):
+    a 4-sequence (source, dest, epoch, job) with integer cell/epoch
+    fields (bools are not integers here) and a string job. Anything
+    else raises ValueError -- protected state fails closed at load
+    rather than carrying an entry that can never bind (red-team
+    pass 3, RT-10)."""
+    if isinstance(entry, (str, bytes)) \
+            or not isinstance(entry, (list, tuple)):
+        raise ValueError(f"malformed revocation entry: {entry!r}")
+    entry = tuple(entry)
+    if len(entry) != 4:
+        raise ValueError(f"malformed revocation entry: {entry!r}")
+    src, dst, epoch, job = entry
+    if any(isinstance(v, bool) or not isinstance(v, int)
+           for v in (src, dst, epoch)) \
+            or not isinstance(job, str):
+        raise ValueError(f"malformed revocation entry: {entry!r}")
+    return entry
 
 
 # --------------------------------------------------------------------------
@@ -426,6 +457,11 @@ class Connect:
         # J(P) cost state
         self.wait = 0
         self.attempts = 0
+        # The destination-fault input presented at establishment
+        # (LC's S term). Establishment is the only place it is
+        # known; it is stored so re-issuance can recompute LC on
+        # the establishment terms (red-team pass 2, RT-06).
+        self.dst_fault = False
 
     @property
     def src_state(self):
@@ -549,7 +585,21 @@ class Chip:
         # explicitly, for reproducible model experiments.
         if guard_keys is None:
             guard_keys = {i: os.urandom(32) for i in range(N_CELLS)}
-        self.guard_keys = dict(guard_keys)
+        if not isinstance(guard_keys, dict) \
+                or set(guard_keys) != set(range(N_CELLS)):
+            # A partial provisioning was previously accepted and
+            # the first establishment on an unprovisioned cell then
+            # raised KeyError mid-operation. Provisioning is exact:
+            # one key per cell, no more, no fewer -- the same rule
+            # provisioning._read applies to the install file
+            # (red-team pass 2, RT-08).
+            raise ValueError(
+                "guard_keys must provision exactly one key per cell")
+        for cell_id, k in guard_keys.items():
+            if not isinstance(k, (bytes, bytearray)) or len(k) != 32:
+                raise ValueError(
+                    f"guard key for cell {cell_id!r} must be 32 bytes")
+        self.guard_keys = {i: bytes(k) for i, k in guard_keys.items()}
         # Agreement authority (spec section 26): the key whose MACs
         # authorise agreement creation, quota changes, epoch advances
         # and attestation re-issuance. Provisioning, like the guard
@@ -562,7 +612,14 @@ class Chip:
         # construction -- a supplied proof must still verify.
         if authority_key is None:
             authority_key = os.urandom(32)
-        self.authority_key = authority_key
+        if not isinstance(authority_key, (bytes, bytearray)) \
+                or len(authority_key) != 32:
+            # A short or empty authority key is a proof anyone can
+            # compute: enforcement over it would be decoration. The
+            # key is 32 bytes (section 26) or the chip does not
+            # start (red-team pass 1, finding B5).
+            raise ValueError("authority_key must be 32 bytes")
+        self.authority_key = bytes(authority_key)
         self.require_authority = require_authority
         # Persisted revocation identities (spec section 27), loaded
         # by import_protected_state. Like the keys, this is loaded
@@ -600,6 +657,14 @@ class Chip:
         self.packets_cleared = {"revocation": 0, "expiry": 0, "epoch": 0}
         # Delivery log: (tick, key, seq, t_exp) -- properties P2 and P6.
         self.delivery_log = []
+        # The word carried by each delivery, parallel to the
+        # delivery log. The destination's delivered-data record
+        # holds only the latest word per source, so a consumer that
+        # folds deliveries in later (the device layer's inboxes)
+        # cannot recover an earlier delivery's word from it --
+        # reading it from there stamps every delivery of a pair
+        # with the latest word (red-team pass 4, RT-11).
+        self.delivery_words = []
         # Agreement-authority denial log (spec section 26): every
         # privileged act refused for want of a valid authority proof,
         # as (tick, action, fields). Per power cycle, like the
@@ -616,14 +681,6 @@ class Chip:
         self.cell_jobs = {}
 
     # -- agreement authority (spec section 26) -------------------------------
-    def authority_proof(self, action, *fields):
-        """Produce the authority MAC for an act. This is the
-        authority principal's own operation; the application computes
-        proofs with the provisioned authority key via the module-level
-        authority_mac() and never hands the key to the chip's
-        callers."""
-        return authority_mac(self.authority_key, action, *fields)
-
     def _authority_gate(self, proof, action, *fields):
         """Verify an authority act. A supplied proof must verify in
         all modes. Where authority enforcement is on, an absent proof
@@ -670,12 +727,17 @@ class Chip:
         """Load persisted protected state. The epoch only ever rises
         to the floor; revocation identities are unioned in and bind
         every later establishment on this chip (open_session).
-        Returns the epoch now in force."""
+        Returns the epoch now in force. Revocation entries are
+        validated strictly -- (int, int, int, str), bools excluded:
+        a malformed entry accepted silently would never match the
+        identity check and the revocation it carries would stop
+        binding without any error (red-team pass 3, RT-10)."""
         floor = int(state.get("epoch_floor", 1))
         if floor > self.epoch:
             self.epoch = floor
         for entry in state.get("revoked", []):
-            self._persisted_revocations.add(tuple(entry))
+            self._persisted_revocations.add(
+                _revocation_identity(entry))
         return self.epoch
 
     # -- delivered-data record (held in each cell's memory subsystem) ------
@@ -790,7 +852,8 @@ class Chip:
         re-issuance re-endorses the record's current field values, it
         is an authority act (spec section 26) and is gated where
         authority enforcement is on. On success the record's
-        authorisation is recomputed from its claims and the fresh
+        authorisation is recomputed on the establishment terms (LV,
+        LC, the persisted-revocation set) against the fresh
         attestations, and endpoint guards that establishment left
         LOCKED are run through validation. Returns True iff the
         record now holds verifying attestations and is authorised;
@@ -810,9 +873,21 @@ class Chip:
         authorised quota change -- section 26)."""
         rec.att_counter += 1
         self._issue_attestations(rec)
-        lv = self._lv_establishment(rec.agreement)
-        rec.authorised = bool(lv) and self._attestations_verify(rec) \
-            and rec.R > 0
+        # Authorisation is recomputed on the ESTABLISHMENT terms --
+        # LV and LC and the section 27 persisted-revocation set --
+        # not on LV alone. Checking LV only resurrected records
+        # that establishment had refused: a persisted-revoked
+        # identity, a self-pair (LC G), and a destination-fault
+        # record (LC S) all came back authorised and delivered
+        # (red-team pass 2, RT-06).
+        a = rec.agreement
+        lv = self._lv_establishment(a)
+        lc = self._lc_establishment(a, rec, rec.dst_fault)
+        persisted_revoked = (a.source, a.dest, a.epoch, repr(a.job)) \
+            in self._persisted_revocations
+        rec.authorised = bool(lv & lc) and self._attestations_verify(rec) \
+            and rec.R > 0 and not persisted_revoked \
+            and rec.agreement.quota >= 0
         if rec.authorised:
             for g in (rec.src_guard, rec.dst_guard):
                 if g.state == Guard.LOCKED:
@@ -916,7 +991,23 @@ class Chip:
                 agreement.expiry):
             return None
         key = (agreement.source, agreement.dest)
+        existing = self.sessions.get(key)
+        if existing is not None and existing.open \
+                and (existing.authorised or existing.quota_used > 0
+                     or existing.inflight_count() > 0):
+            # One live record per directional pair. Replacing a
+            # record that is carrying service would silently reset
+            # its quota account and sequence state, and would orphan
+            # its in-flight packets from the conservation accounting
+            # (section 29, P5): the establishment is refused and the
+            # live record stands. An open record that never
+            # authorised -- a failed establishment, a persisted
+            # revocation -- carries no service and may be replaced:
+            # section 27's rule that a new identity restores service
+            # depends on it (red-team pass 1, findings C4/C5/C6).
+            return None
         rec = Connect(agreement, self.tick_count)
+        rec.dst_fault = dst_fault
         rec.point = self.points[agreement.source]
         # G-13 VP-1: attestations are issued over the new record and
         # must verify before the record can be authorised.
@@ -932,6 +1023,14 @@ class Chip:
         # service; the authority cannot un-revoke by re-opening.
         if (agreement.source, agreement.dest, agreement.epoch,
                 repr(agreement.job)) in self._persisted_revocations:
+            rec.authorised = False
+        # A negative authorised quota is not a service level: the
+        # record establishes unauthorised (external test, Grok Test
+        # Set 2, 2026-12-17 -- pre-patch it established authorised
+        # and merely failed every admission arithmetically; the
+        # authority path already refuses negative quotas in
+        # set_quota).
+        if agreement.quota < 0:
             rec.authorised = False
         for g in (rec.src_guard, rec.dst_guard):
             g.begin_validation()
@@ -1076,6 +1175,15 @@ class Chip:
         session holding an atomic reservation is busy until it drains."""
         key = (req.source, req.dest)
         rec = self.sessions.get(key)
+        if req.nbytes != WORD_BYTES:
+            # The packet carries exactly one 32-bit word (section
+            # 10), and the declared size is what admission checks and
+            # the quota account charges. A request declaring any
+            # other size -- zero, negative, or merely different --
+            # would move a packet the quota never accounted for, so
+            # it is refused outright (red-team pass 1, findings
+            # C2/C3).
+            return False
         if not self.admission_ok(rec, req):
             return False
         if rec.outstanding is not None or rec.batch:
@@ -1105,6 +1213,8 @@ class Chip:
         rec = self.sessions.get(key)
         if rec is None or not rec.atomic:
             return False
+        if req.nbytes != WORD_BYTES:
+            return False    # declared size must match the packet (send)
         n = len(words)
         if n < 1 or n > QUEUE_DEPTH:
             return False
@@ -1238,6 +1348,7 @@ class Chip:
                     (self.tick_count, (pkt.source, dst), pkt.seq,
                      rec.t_exp if rec is not None else None,
                      rec.issue_tick if rec is not None else None))
+                self.delivery_words.append(pkt.word)
             self.ingress[dst] = []
         pending, self._pending_compute = self._pending_compute, []
         for (cell, instr, skey) in pending:

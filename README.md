@@ -31,7 +31,7 @@ V1 is a complete working software product you install and run:
 | **Device layer** (`octigard_app/devices.py`) | Simulated user devices (PHONE, LAPTOP, CAMERA, SENSOR, ACTUATOR) attached to cells, with an explicit connect/disconnect lifecycle, exchanging data only under live agreements, through the model's own fabric and guards |
 | **Dashboard** (`octigard_app/server.py` + `static/`) | The application UI: a live fabric map of the 8 cells with packet movement driven by real engine state, a devices panel, the agreements table with attestation validity, a streaming event log, and full controls |
 | **Provisioning** (`octigard_app/provisioning.py`) | Per-install secrets: fresh guard keys and a dashboard access token, generated from OS randomness on first run, stored in an owner-only (0600) install file |
-| **Verification suite** (`test_octigard.py`) | 103 tests, all passing, deterministic — the 59 CELL-8 v0.7 behaviours, 13 V1 tests, 8 device-layer tests, 5 provisioning/security tests, and 19 evolution tests (re-issuance, agreement authority, anti-rollback persistence, telemetry, formal groundwork, job binding, RTL pilot, timing analysis) |
+| **Verification suite** (`test_octigard.py`) | 120 tests, all passing, deterministic — the 59 CELL-8 v0.7 behaviours, 13 V1 tests, 8 device-layer tests, 5 provisioning/security tests, 19 evolution tests (re-issuance, agreement authority, anti-rollback persistence, telemetry, formal groundwork, job binding, RTL pilot, timing analysis), and the tests added since 15 December 2026 by the red-team passes, the external-test disposition and the RTL blocks |
 | **Specification** (`OCTIGARD-V1-SPEC.md`) | The commercial specification v1.0 — the complete definition of the design |
 
 Supporting files: `INSTALL.md` (installer guide), `INDEX.md` (the information index — every document in the release), `TERMS-OF-USE.md` (terms of use), `BUILD-NOTES-V1.md` (build decisions and what remains open), `gamma_sweep.py` + `GAMMA-RESULTS.md` (the γ calibration study), `TEST-RESULTS-V1.txt` (recorded test output), `LICENCE.md` (the evaluation licence). The founder's CEO document and the papers are under `docs/`.
@@ -39,9 +39,11 @@ Supporting files: `INSTALL.md` (installer guide), `INDEX.md` (the information in
 ## INSTALL AND RUN
 
 ```bash
-./install.sh                 # virtualenv + package + per-install provisioning
+./install.sh                 # Mac and Linux: virtualenv + package + per-install provisioning
 .venv/bin/octigard           # launch the dashboard
 ```
+
+Windows: `install.bat` (Command Prompt) or `.\install.ps1` (PowerShell), then `.venv\Scripts\octigard.exe`.
 
 or with pip alone: `pip install .` then `octigard`. First launch provisions the installation and prints the dashboard address with its access token, once. Full guide: `INSTALL.md`.
 
@@ -98,13 +100,13 @@ Every rule is the engine's own rule — the device layer adds no second permissi
 | Identity (G-13) | Per-guard provisioned keys; HMAC-SHA256 key attestation by the source guard + authentication countersignature by the destination guard; verified at establishment, at every forwarding event, and at re-verification; attestation expires with the session and is bound to its epoch — **model level** (see release scope) |
 | Reset | Fully defined power-on state for every component (spec §17); keys and lane configuration survive by design |
 | Reference workload | All-to-all: 56 packets / 224 bytes in 56 / 28 / 14 / 7 ticks at 1 / 2 / 4 / 8 lanes, contents verified |
-| Verification | 103 tests: the 59 CELL-8 v0.7 behaviours carried over + 13 V1 tests (defaults, sizing rules, reset, U_e, γ calibration, G-13) + 8 device-layer tests + 5 provisioning/security tests + 19 evolution tests of 2026-12-15 (attestation re-issuance, agreement authority, anti-rollback persistence, telemetry enforcement, formal-verification groundwork, job binding, RTL guard pilot, timing analysis); randomised suites assert exact counts under published distributions |
+| Verification | 120 tests: the 59 CELL-8 v0.7 behaviours carried over + 13 V1 tests (defaults, sizing rules, reset, U_e, γ calibration, G-13) + 8 device-layer tests + 5 provisioning/security tests + 19 evolution tests of 2026-12-15 (attestation re-issuance, agreement authority, anti-rollback persistence, telemetry enforcement, formal-verification groundwork, job binding, RTL guard pilot, timing analysis) + the red-team, external-test and RTL tests added 16–20 December 2026; randomised suites assert exact counts under published distributions |
 
 ## RELEASE SCOPE — WHAT V1 IS AND IS NOT
 
 **V1 is** the complete digital prototype as installable software: specification + golden model + device layer + dashboard application + verification suite. It is the reference definition an RTL team implements from and an evaluator can install, run, drive and attempt to break in software.
 
-**V1 is not** silicon. No RTL exists; no synthesis, physical design or fabrication has been run; no hardware performance, power, area or timing figure is claimed. The devices in V1 are simulated devices inside the software — V1 contains no driver, firmware, or interface to physical phones, computers or other equipment. The G-13 attestation mechanism is specified and implemented **at model level** — it demonstrates the attestation logic in the golden model; it is not a silicon provisioning scheme, has not been independently security-reviewed, and supports no claim about real key storage or physical attack. Formal verification, side-channel evaluation, anti-rollback persistence and telemetry enforcement remain open and are listed as such in the specification (§25).
+**V1 is not** silicon. RTL groundwork exists for six blocks (guard admission, fabric forwarding, memory admission, guard state machine, session / epoch, region-table walk), each checked bit-accurately against the golden model; no synthesis, physical design or fabrication has been run; no hardware performance, power, area or timing figure is claimed. The devices in V1 are simulated devices inside the software — V1 contains no driver, firmware, or interface to physical phones, computers or other equipment. The G-13 attestation mechanism is specified and implemented **at model level** — it demonstrates the attestation logic in the golden model; it is not a silicon provisioning scheme, has not been independently security-reviewed, and supports no claim about real key storage or physical attack. Formal verification, side-channel evaluation, anti-rollback persistence and telemetry enforcement remain open and are listed as such in the specification (§25).
 
 ## COMPANY
 

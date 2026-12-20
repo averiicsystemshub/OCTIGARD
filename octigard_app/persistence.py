@@ -21,10 +21,17 @@ file and the install file (provisioning.set_epoch_floor) -- and the
 two must agree: a state file whose floor is below the install
 file's floor is a rolled-back file and is REJECTED on load
 (RollbackError), and a save whose epoch is below the stored floor
-is refused the same way. Within one power cycle nothing here
-constrains the model: reset still returns the chip to its power-on
-state (spec section 17); persistence is the cross-cycle guard, and
-the store refuses to record a post-reset epoch over a higher floor.
+is refused the same way. The revocation identities are likewise
+committed in two places (red-team pass 1, finding F2): every save
+unions them into the install file (provisioning.union_revoked) and
+every load unions the committed set back in, so a state file
+restored from before a revocation -- same floor, revocations
+dropped -- no longer drops them; defeating the revocation state
+takes rewriting both files, the boundary section 27 states. Within
+one power cycle nothing here constrains the model: reset still
+returns the chip to its power-on state (spec section 17);
+persistence is the cross-cycle guard, and the store refuses to
+record a post-reset epoch over a higher floor.
 """
 
 import json
@@ -51,12 +58,19 @@ class StateStore:
     def load(self):
         """The protected state to import into a fresh chip. Raises
         RollbackError if the state file's floor is below the floor
-        recorded in the install file (a rolled-back file)."""
-        install_floor = provisioning.load_or_create(
-            self.install_path).epoch_floor
+        recorded in the install file (a rolled-back file). The
+        revocation identities are the union of the state file's set
+        and the install file's committed set: neither file alone can
+        drop a revocation."""
+        secrets = provisioning.load_or_create(self.install_path)
+        install_floor = secrets.epoch_floor
+        committed = {tuple(e) for e in secrets.revoked}
         if not self.state_path.exists():
-            return {"epoch_floor": install_floor, "revoked": []}
+            return {"epoch_floor": install_floor,
+                    "revoked": sorted(committed)}
         data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("state file is malformed: not an object")
         if data.get("version") != STATE_VERSION:
             raise ValueError(
                 f"unsupported state file version: {data.get('version')!r}")
@@ -66,9 +80,12 @@ class StateStore:
                 f"state file epoch floor {floor} is below the "
                 f"provisioned floor {install_floor}: rolled-back "
                 f"state rejected")
-        revoked = [list(e) for e in data.get("revoked", [])]
+        revoked = sorted(
+            {provisioning.validate_revocation_entry(e)
+             for e in data.get("revoked", [])}
+            | committed)
         return {"epoch_floor": max(floor, install_floor),
-                "revoked": revoked}
+                "revoked": [list(e) for e in revoked]}
 
     # -- save --------------------------------------------------------------
     def save(self, state):
@@ -85,8 +102,11 @@ class StateStore:
                 f"stored floor {current['epoch_floor']}: the epoch "
                 f"floor never moves backwards")
         floor = max(candidate, current["epoch_floor"])
-        revoked = sorted({tuple(e) for e in current["revoked"]}
-                         | {tuple(e) for e in state.get("revoked", [])})
+        revoked = sorted(
+            {provisioning.validate_revocation_entry(e)
+             for e in current["revoked"]}
+            | {provisioning.validate_revocation_entry(e)
+               for e in state.get("revoked", [])})
         payload = {"version": STATE_VERSION, "epoch_floor": floor,
                    "revoked": [list(e) for e in revoked]}
         # Atomic write at 0600: write a sibling temp file, then
@@ -101,8 +121,10 @@ class StateStore:
             os.close(fd)
         os.chmod(tmp, 0o600)
         os.replace(tmp, self.state_path)
-        # The second copy of the floor, in the install file.
+        # The second copies, in the install file: the floor, and the
+        # committed revocation set.
         provisioning.set_epoch_floor(self.install_path, floor)
+        provisioning.union_revoked(self.install_path, revoked)
         return floor
 
     def state_file_mode(self):
