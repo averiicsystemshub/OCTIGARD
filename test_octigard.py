@@ -42,6 +42,39 @@ Contents:
     section 36): the session / epoch block (T-RTL-05).
   - The daily-development RTL continuation of 2026-12-20 (spec
     section 37): the region-table walk block (T-RTL-06).
+  - The daily-development solver continuation of 2026-12-21 (spec
+    section 38): the solver discharge over a stated abstraction
+    (T-SOLVER-01) -- its concrete grounding is pinned exactly;
+    the solver queries are pinned where a solver is present and
+    are otherwise reported unavailable, never as discharged.
+  - The daily-development fetch continuation of 2026-12-22 (spec
+    section 39): instruction fetch and branching under job binding
+    (T-FETCH-01/02).
+  - The daily-development solver-extension continuation of
+    2026-12-27 (spec section 44): multi-record P1/P5 and batch P3
+    lemmas over the extended abstraction, with two-record and
+    batch concrete groundings (T-SOLVER-02).
+  - The daily-development sensor continuation of 2026-12-23 (spec
+    section 40): the hardware S_i telemetry system in model form --
+    per-tick sampling, derived health, transition log, the
+    telemetry-never-gates rule and reset (T-SENSOR-01/02).
+  - The daily-development multi-clock continuation of 2026-12-24
+    (spec section 41): the core / host clock domains and their
+    synchroniser-FIFO crossings -- domain independence, two
+    destination-tick latency, FIFO exactly-once delivery, bounded
+    source-held overflow, no fabric side door and reset
+    (T-CLOCK-01/02).
+  - The daily-development constant-work continuation of
+    2026-12-25 (spec section 42): forwarding attestation
+    verification at constant work -- 2 MACs and 2 compares in
+    every attestation state, truth values unchanged
+    (T-CWORK-01; T-TIMING-01 amended).
+  - The daily-development figures-audit continuation of
+    2026-12-26 (spec section 43): the v0.6 unreproduced figures
+    (S25 items 11-12) -- the published model measured, a stated
+    family of 133 alternative tick rules searched with no exact
+    match, the pipeline totals shown underdetermined; the figures
+    are retired, not reproduced (T-FIG-01).
 
 Determinism: every randomised suite uses a fixed seed, stated in its
 test. The guard and memory suites assert their exact accepted/denied
@@ -63,7 +96,8 @@ import sys
 import tempfile
 import threading
 
-from octigard import (MASK, N_CELLS, N_ROUTES, MEM_BYTES, QUEUE_DEPTH,
+from octigard import (CDC_DEPTH, CDC_SYNC_STAGES,
+                      MASK, N_CELLS, N_ROUTES, MEM_BYTES, QUEUE_DEPTH,
                       WORD_BYTES, ALPHA, BETA, GAMMA, DELTA, DEFAULT_LANES,
                       Agreement, Chip, Connect, CPU, Guard,
                       Memory, Packet, Point, Request, authority_mac,
@@ -2102,26 +2136,501 @@ def t_rtl_region_table_walk():
                f"disagreements={disagreements} splits={splits}")
 
 
+def t_solver_discharge():
+    """Solver discharge over a stated abstraction (spec 38): the
+    five properties of section 29, encoded as invariants over an
+    abstract transition system and discharged by z3 induction
+    (17 queries, every negation UNSAT), with the abstraction
+    grounded concretely against the golden model -- a
+    single-record abstract simulator stepped side by side with
+    the model over three seeded 400-step action sequences, the
+    observable state compared after every step (1,200 comparisons,
+    0 mismatches, 91 deliveries observed). The grounding is pinned
+    exactly here. The solver half is pinned where z3 is present
+    (27/27 discharged since the section 44 extension added its
+    10 queries to this harness's 17); where z3 is absent the
+    harness reports solver_available=False and this test asserts
+    exactly that state -- an unavailable solver is never reported
+    as a discharge. The discharge is a proof about the
+    abstraction, not about the code or any RTL; section 25
+    item 2 stays open."""
+    from solver_checks import run_check
+    res = run_check()
+    grounding_ok = (res["grounding_comparisons"] == 1200
+                    and res["grounding_mismatches"] == 0
+                    and res["grounding_deliveries"] == 91)
+    if res["solver_available"]:
+        solver_ok = (res["queries"] == 27
+                     and res["discharged"] == 27)
+        solver_desc = (f"z3 {res['z3_version']}: "
+                       f"{res['discharged']}/{res['queries']} "
+                       f"queries discharged")
+    else:
+        solver_ok = (res["queries"] == 0
+                     and res["discharged"] == 0
+                     and res["lemmas"] is None)
+        solver_desc = "z3 unavailable: no discharge claimed"
+    report("T-SOLVER-01", "Solver discharge (spec 38): five properties proved by induction over the stated abstraction, grounded against the golden model on 1,200 compared states",
+           grounding_ok and solver_ok,
+           f"grounding={res['grounding_comparisons']} comparisons, "
+           f"{res['grounding_mismatches']} mismatches, "
+           f"{res['grounding_deliveries']} deliveries; {solver_desc}")
+
+
+def t_solver_extension():
+    """Solver extension (spec 44): the section 38 abstraction is
+    deepened in the three directions its own remains named --
+    P1 and P5 carried to two records (L-P1M, L-P5M: per-record
+    invariants plus the global form over the sums) and P3
+    carried to atomic batch reservations (L-P3B: the reservation
+    as one consecutive sequence block, delivered head first).
+    10 further queries, every negation UNSAT where z3 is present
+    (L-P1M 4, L-P5M 3, L-P3B 3). The new lemmas are grounded
+    concretely: a two-record abstract simulator (pairs 0 -> 1
+    and 2 -> 3, 2 lanes; seeds 7/19 x 300 steps, 600 comparisons,
+    0 mismatches, 57 deliveries) and a batch abstract simulator
+    (one atomic record; seeds 13/31 x 250 steps, 500 comparisons,
+    0 mismatches, 32 deliveries), each compared against the
+    golden model after every step. Where z3 is absent the
+    groundings are pinned exactly and no discharge is claimed.
+    A proof about the stated abstraction, not about the code
+    or any RTL; section 25 item 2 stays open."""
+    from solver_checks import run_check
+    res = run_check()
+    grounding_ok = (res["multi_comparisons"] == 600
+                    and res["multi_mismatches"] == 0
+                    and res["multi_deliveries"] == 57
+                    and res["batch_comparisons"] == 500
+                    and res["batch_mismatches"] == 0
+                    and res["batch_deliveries"] == 32)
+    if res["solver_available"]:
+        lem = res["lemmas"]
+        solver_ok = (lem["L-P1M"] == (4, 4)
+                     and lem["L-P5M"] == (3, 3)
+                     and lem["L-P3B"] == (3, 3))
+        solver_desc = (f"z3 {res['z3_version']}: L-P1M 4/4, "
+                       f"L-P5M 3/3, L-P3B 3/3 discharged")
+    else:
+        solver_ok = (res["queries"] == 0
+                     and res["discharged"] == 0
+                     and res["lemmas"] is None)
+        solver_desc = "z3 unavailable: no discharge claimed"
+    report("T-SOLVER-02", "Solver extension (spec 44): multi-record P1/P5 and batch P3 discharged over the extended abstraction, grounded on 1,100 compared states",
+           grounding_ok and solver_ok,
+           f"multi={res['multi_comparisons']} comparisons, "
+           f"{res['multi_mismatches']} mismatches, "
+           f"{res['multi_deliveries']} deliveries; "
+           f"batch={res['batch_comparisons']} comparisons, "
+           f"{res['batch_mismatches']} mismatches, "
+           f"{res['batch_deliveries']} deliveries; {solver_desc}")
+
+
+def t_fetch_sequential_and_loop():
+    """Instruction fetch and branching (spec 39): a loaded program
+    executes one instruction per tick in the Compute phase under
+    its job binding -- sequential flow, a BNZ loop, a taken BZ
+    skipping an instruction, and HALT. The loop program sums
+    5+4+3+2+1: 3 setup instructions, 5 iterations of 3, and HALT
+    -- 19 instructions over 19 ticks, ending halted at pc 7."""
+    chip = Chip()
+    chip.bind_job(0, "J")
+    chip.load_program(0, [
+        ("MOVI", 0, 0), ("MOVI", 1, 5), ("MOVI", 3, 1),
+        ("ADD", 0, 0, 1), ("SUB", 1, 1, 3), ("BNZ", 1, 3),
+        ("HALT",)], "J")
+    for _ in range(19):
+        chip.tick()
+    cpu = chip.cpus[0]
+    loop_ok = (cpu.reg[0] == 15 and cpu.reg[1] == 0 and cpu.halted
+               and cpu.pc == 7 and cpu.instructions_executed == 19
+               and chip.fetch_stalls[0] == 0 and chip.fetch_faults[0] == 0)
+    chip.tick()
+    halted_stays = cpu.instructions_executed == 19
+    chip2 = Chip()
+    chip2.bind_job(1, "J")
+    chip2.load_program(1, [
+        ("MOVI", 0, 0), ("BZ", 0, 3), ("MOVI", 1, 99),
+        ("MOVI", 1, 7), ("HALT",)], "J")
+    for _ in range(4):
+        chip2.tick()
+    cpu2 = chip2.cpus[1]
+    bz_ok = (cpu2.reg[1] == 7 and cpu2.instructions_executed == 4
+             and cpu2.halted and cpu2.pc == 5)
+    report("T-FETCH-01", "Instruction fetch: sequential flow, BNZ loop (sum 15 in 19 ticks), taken BZ, HALT",
+           loop_ok and halted_stays and bz_ok,
+           f"r0={cpu.reg[0]} executed={cpu.instructions_executed} pc={cpu.pc}; "
+           f"BZ cell r1={cpu2.reg[1]} executed={cpu2.instructions_executed}")
+
+
+def t_fetch_binding_stall_and_faults():
+    """Instruction fetch gating (spec 39): with no binding, or a
+    binding for another job, fetch stalls -- nothing executes and
+    the counter does not move. A fetched LOAD denied by memory
+    admission stalls and is retried, executing once its region
+    exists. Fetch past the end of a program and a branch target
+    outside it halt fail-closed and count a fault, executing
+    nothing."""
+    chip = Chip()
+    chip.load_program(0, [("MOVI", 0, 1), ("HALT",)], "J")
+    for _ in range(3):
+        chip.tick()
+    cpu = chip.cpus[0]
+    unbound = (cpu.instructions_executed == 0 and cpu.pc == 0
+               and chip.fetch_stalls[0] == 3)
+    chip.bind_job(0, "X")
+    chip.tick()
+    wrong_job = (cpu.instructions_executed == 0 and cpu.pc == 0
+                 and chip.fetch_stalls[0] == 4)
+    chip.bind_job(0, "J")
+    chip.tick()
+    bound_runs = cpu.reg[0] == 1 and cpu.pc == 1
+    # Denied LOAD stalls and retries.
+    chip2 = Chip()
+    chip2.bind_job(0, "J")
+    chip2.load_program(0, [("MOVI", 2, 8), ("LOAD", 1, 2), ("HALT",)], "J")
+    chip2.tick()
+    chip2.tick()
+    cpu2 = chip2.cpus[0]
+    denied = (cpu2.pc == 1 and cpu2.instructions_executed == 1
+              and chip2.fetch_stalls[0] == 1)
+    chip2.memories[0].add_region("J", 0, 256, 1)
+    chip2.memories[0].data[8:12] = (0x1234).to_bytes(4, "little")
+    chip2.tick()
+    retried = cpu2.reg[1] == 0x1234 and cpu2.pc == 2
+    # Fail-closed halts.
+    chip3 = Chip()
+    chip3.bind_job(0, "J")
+    chip3.load_program(0, [("MOVI", 0, 1)], "J")
+    chip3.tick()
+    chip3.tick()
+    past_end = (chip3.cpus[0].halted and chip3.fetch_faults[0] == 1
+                and chip3.cpus[0].instructions_executed == 1)
+    chip4 = Chip()
+    chip4.bind_job(0, "J")
+    chip4.load_program(0, [("BRA", 99), ("HALT",)], "J")
+    chip4.tick()
+    bad_branch = (chip4.cpus[0].halted and chip4.fetch_faults[0] == 1
+                  and chip4.cpus[0].instructions_executed == 0)
+    report("T-FETCH-02", "Instruction fetch gating: unbound/wrong-job stall, denied LOAD retries, past-end and bad-branch halt fail-closed",
+           unbound and wrong_job and bound_runs and denied and retried
+           and past_end and bad_branch,
+           f"stalls={chip.fetch_stalls[0]} denied_pc={cpu2.pc} "
+           f"faults={chip3.fetch_faults[0]}/{chip4.fetch_faults[0]}")
+
+
+def t_sensor_sampling_and_quell():
+    """Hardware S_i telemetry, model form (spec 40): S_i samples
+    once per tick at the end of the tick and derives each cell's
+    health from engine facts only. A fresh chip samples OK at
+    tick 0; a delivery lands in the destination's counter with
+    health unchanged; a QUELL hold degrades both endpoint cells
+    (and no other) while it stands, and the restore returns them
+    to OK, with every transition logged. Reading sensor_state is
+    a pure read: the full chip state is identical before and
+    after a read."""
+    chip = Chip()
+    fresh = all(chip.sensor_state(i)["health"] == "OK"
+                and chip.sensor_state(i)["sample_tick"] == 0
+                and chip.sensor_state(i)["deliveries"] == 0
+                for i in range(8))
+    ag = make_agreement(0, 1)
+    rec = chip.open_session(ag)
+    assert chip.send(make_request(ag), 0x51)
+    chip.tick()
+    s1 = chip.sensor_state(1)
+    delivered = (s1["deliveries"] == 1 and s1["sample_tick"] == 1
+                 and s1["health"] == "OK"
+                 and chip.sensor_state(0)["deliveries"] == 0
+                 and chip.sensor_events == [])
+    before = (chip.cell_state(0), chip.cell_state(1),
+              chip.packets_delivered, chip.tick_count,
+              list(chip.sensor_events))
+    chip.sensor_state(0)
+    chip.sensor_state(1)
+    pure_read = before == (chip.cell_state(0), chip.cell_state(1),
+                           chip.packets_delivered, chip.tick_count,
+                           list(chip.sensor_events))
+    assert chip.send(make_request(ag, seq=1, tick=1), 0x52)
+    chip.schedule_quell_revocation((0, 1))
+    chip.tick()
+    degraded = (chip.sensor_state(0)["health"] == "DEGRADED"
+                and chip.sensor_state(1)["health"] == "DEGRADED"
+                and chip.sensor_state(2)["health"] == "OK"
+                and chip.sensor_state(0)["quell_held"] == 1
+                and chip.sensor_state(1)["quell_held"] == 1
+                and chip.packets_delivered == 1)
+    chip.quell_restore((0, 1))
+    chip.tick()
+    restored = (chip.sensor_state(0)["health"] == "OK"
+                and chip.sensor_state(1)["health"] == "OK"
+                and chip.packets_delivered == 2)
+    events = chip.sensor_events
+    logged = (len(events) == 4
+              and events[0][1:] == (0, "OK", "DEGRADED")
+              and events[1][1:] == (1, "OK", "DEGRADED")
+              and events[2][1:] == (0, "DEGRADED", "OK")
+              and events[3][1:] == (1, "DEGRADED", "OK"))
+    ok = fresh and delivered and pure_read and degraded and restored and logged
+    report("T-SENSOR-01", "Sensor system S_i: per-tick sampling, delivery counters, QUELL degradation and restore, transition log, pure read",
+           ok, f"events={events} delivered={chip.packets_delivered}")
+
+
+def t_sensor_fault_revocation_and_reset():
+    """Hardware S_i telemetry, fault side (spec 40): a revocation
+    close degrades both endpoint cells for the tick it lands in;
+    an authorised record whose attestations no longer verify
+    against the live record is a FAULT on both endpoint cells
+    and on no other; a DEGRADED cell's fabric service is
+    unaffected (telemetry never gates -- a cell degraded by a
+    latched fetch fault still sends and receives); reset
+    returns every cell to OK with zeroed counters, an empty
+    event log and sample tick 0."""
+    chip = Chip()
+    ag = make_agreement(0, 1)
+    chip.open_session(ag)
+    assert chip.send(make_request(ag), 0x61)
+    chip.schedule_revocation((0, 1))
+    chip.tick()
+    revoked = (chip.sensor_state(0)["health"] == "DEGRADED"
+               and chip.sensor_state(1)["health"] == "DEGRADED"
+               and chip.sensor_state(0)["clears"] == 1
+               and chip.sensor_state(1)["clears"] == 1
+               and chip.sensor_state(3)["clears"] == 0)
+    chip.tick()
+    settled = chip.sensor_state(0)["health"] == "OK"
+    chip2 = Chip()
+    ag2 = make_agreement(2, 3)
+    rec2 = chip2.open_session(ag2)
+    rec2.agreement.quota += 1          # covered field: attestation breaks
+    chip2.tick()
+    fault = (chip2.sensor_state(2)["health"] == "FAULT"
+             and chip2.sensor_state(3)["health"] == "FAULT"
+             and chip2.sensor_state(2)["attestation_faults"] == 1
+             and chip2.sensor_state(0)["health"] == "OK")
+    chip3 = Chip()
+    chip3.bind_job(4, "J")
+    chip3.load_program(4, [("BRA", 99), ("HALT",)], "J")
+    chip3.tick()
+    ag3 = make_agreement(4, 5)
+    chip3.open_session(ag3)
+    assert chip3.send(make_request(ag3), 0x63)
+    chip3.tick()
+    not_gated = (chip3.sensor_state(4)["health"] == "DEGRADED"
+                 and chip3.packets_delivered == 1
+                 and chip3.sensor_state(5)["deliveries"] == 1)
+    chip2.reset()
+    reset_ok = all(chip2.sensor_state(i)["health"] == "OK"
+                   and chip2.sensor_state(i)["sample_tick"] == 0
+                   and chip2.sensor_state(i)["clears"] == 0
+                   and chip2.sensor_state(i)["attestation_faults"] == 0
+                   for i in range(8)) and chip2.sensor_events == []
+    ok = revoked and settled and fault and not_gated and reset_ok
+    report("T-SENSOR-02", "Sensor system S_i: revocation degradation, attestation FAULT, telemetry never gates, reset restores OK",
+           ok, f"revoked={revoked} settled={settled} fault={fault} "
+               f"not_gated={not_gated} reset={reset_ok}")
+
+
+def t_clock_domain_independence_and_h2c():
+    """Multi-clock integration (spec 41): the host domain's clock
+    advances nothing in the core domain -- no tick, no TTL
+    decrement, no delivery, no S_i sample -- and a host -> core
+    message crosses only on core ticks, landing after exactly
+    CDC_SYNC_STAGES of them, in FIFO order, exactly once, while
+    the core domain's own work proceeds on its own clock in the
+    same ticks. clock_state is a pure read."""
+    chip = Chip()
+    ag = make_agreement(0, 1)
+    rec = chip.open_session(ag)
+    assert chip.send(make_request(ag), 0x71)
+    r_before = rec.R
+    chip.host_tick(5)
+    independent = (chip.tick_count == 0 and chip.host_tick_count == 5
+                   and rec.R == r_before and chip.packets_delivered == 0
+                   and chip.sensor_sample_tick == 0)
+    chip2 = Chip()
+    seqs = (chip2.cdc_post_host("HELLO"), chip2.cdc_post_host("WORLD"))
+    chip2.tick()
+    first_tick = (chip2.cdc_core_inbox == []
+                  and chip2.clock_state()["pending_h2c"] == 2)
+    chip2.tick()
+    crossed = (chip2.cdc_core_inbox == [(0, "HELLO", 2), (1, "WORLD", 2)]
+               and chip2.clock_state()["pending_h2c"] == 0)
+    chip2.tick()
+    exactly_once = (chip2.cdc_core_inbox == [(0, "HELLO", 2),
+                                              (1, "WORLD", 2)])
+    before = chip2.clock_state()
+    chip2.clock_state()
+    pure_read = before == chip2.clock_state()
+    ok = (independent and seqs == (0, 1) and first_tick and crossed
+          and exactly_once and pure_read
+          and CDC_SYNC_STAGES == 2)
+    report("T-CLOCK-01", "Multi-clock: host ticks move no core state; host->core crossing lands after 2 core ticks, FIFO, exactly once; pure clock read",
+           ok, f"independent={independent} seqs={seqs} crossed={crossed} "
+               f"once={exactly_once}")
+
+
+def t_clock_c2h_overflow_and_reset():
+    """Multi-clock integration, reverse direction and bounds
+    (spec 41): a core -> host message counts host ticks alone --
+    core ticks do not move it; each FIFO is bounded at CDC_DEPTH
+    with a full post refused and counted, nothing queued and
+    nothing already queued disturbed (source-held, not dropped);
+    a crossing message admits and delivers no packet and opens
+    no session (no side door, section 31); host_tick refuses a
+    non-positive or non-integer count; reset returns both clocks
+    to zero, empties FIFOs and inboxes, and restarts the
+    per-direction sequence numbers."""
+    chip = Chip()
+    assert chip.cdc_post_core("STATUS") == 0
+    chip.tick()
+    chip.tick()
+    core_ticks_do_not_cross = (chip.cdc_host_inbox == []
+                               and chip.clock_state()["pending_c2h"] == 1)
+    chip.host_tick()
+    still_pending = chip.cdc_host_inbox == []
+    chip.host_tick()
+    crossed = chip.cdc_host_inbox == [(0, "STATUS", 2)]
+    chip2 = Chip()
+    posted = [chip2.cdc_post_host(i) for i in range(CDC_DEPTH)]
+    refused = chip2.cdc_post_host("EXTRA")
+    overflow = (posted == [0, 1, 2, 3] and refused is None
+                and chip2.cdc_overflow_h2c == 1
+                and chip2.clock_state()["pending_h2c"] == CDC_DEPTH)
+    chip2.tick()
+    chip2.tick()
+    drained = (chip2.cdc_core_inbox
+               == [(i, i, 2) for i in range(CDC_DEPTH)]
+               and chip2.cdc_post_host("AFTER") == CDC_DEPTH)
+    no_side_door = (chip2.packets_admitted == 0
+                    and chip2.packets_delivered == 0
+                    and chip2.sessions == {})
+    refusals = []
+    for bad in (0, -1, True, "2"):
+        try:
+            chip2.host_tick(bad)
+            refusals.append(False)
+        except ValueError:
+            refusals.append(True)
+    chip2.reset()
+    reset_ok = (chip2.clock_state() == {"core_tick": 0, "host_tick": 0,
+                                        "pending_h2c": 0, "pending_c2h": 0,
+                                        "core_inbox": 0, "host_inbox": 0,
+                                        "overflow_h2c": 0, "overflow_c2h": 0}
+                and chip2.cdc_core_inbox == []
+                and chip2.cdc_post_host("FRESH") == 0)
+    ok = (core_ticks_do_not_cross and still_pending and crossed
+          and overflow and drained and no_side_door
+          and all(refusals) and reset_ok and CDC_DEPTH == 4)
+    report("T-CLOCK-02", "Multi-clock: core->host counts host ticks alone; FIFO bound with counted source-held refusal; no side door; reset restarts both domains",
+           ok, f"c2h={crossed} overflow={overflow} drained={drained} "
+               f"refusals={refusals} reset={reset_ok}")
+
+
 def t_timing_decision_paths():
-    """Model-level timing analysis (spec 32): the admission
-    decision is constant-work -- exactly 2 MACs and 2 compares in
-    every scenario, admitted or denied -- while forwarding
-    attestation verification is data-dependent (2 / 1 / 0 MACs for
-    valid / forged / unissued attestations). The counts are the
-    recorded model-level position on decision-path timing."""
+    """Model-level timing analysis (spec 32, as amended by spec
+    42): the admission decision is constant-work -- exactly 2 MACs
+    and 2 compares in every scenario, admitted or denied -- and
+    forwarding attestation verification is now constant-work too:
+    exactly 2 MACs and 2 compares in every attestation state
+    (valid, forged, unissued, expired), with F = 1 only for the
+    valid state. (Before spec 42 the forwarding counts were
+    data-dependent, 2 / 1 / 0.)"""
     from timing_analysis import run_analysis
     admission, forwarding = run_analysis()
     adm_ok = all(macs == 2 and compares == 2
                  for _n, _o, macs, compares in admission) \
         and len(admission) == 6
-    fwd = {name: macs for name, _f, macs, _c in forwarding}
-    fwd_ok = (fwd.get("valid attestations") == 2
-              and fwd.get("forged key attestation") == 1
-              and fwd.get("no key attestation issued") == 0)
+    fwd_ok = len(forwarding) == 6 and all(
+        macs == 2 and compares == 2
+        for _n, _f, macs, compares in forwarding) and all(
+        f == 1 for _n, f, _m, _c in forwarding
+        if _n == "valid attestations") and all(
+        f == 0 for _n, f, _m, _c in forwarding
+        if _n != "valid attestations")
     ok = adm_ok and fwd_ok
-    report("T-TIMING-01", "Timing analysis: admission decision constant-work (2 MACs, all scenarios); forwarding verification data-dependent (2/1/0)",
+    report("T-TIMING-01", "Timing analysis: admission and forwarding verification both constant-work (2 MACs, 2 compares, all scenarios)",
            ok, f"admission MACs={[m for _n, _o, m, _c in admission]}, "
-               f"forwarding MACs={fwd}")
+               f"forwarding={[(n, f, m, c) for n, f, m, c in forwarding]}")
+
+
+def t_constant_work_verification():
+    """Constant-work forwarding verification (spec 42): a direct
+    count of Chip._attestations_verify in each attestation state
+    performs exactly 2 MACs and 2 compares, and its truth value is
+    exactly the pre-42 short-circuit form's -- True only for a
+    valid, unexpired pair; False for a forged key attestation, a
+    forged countersignature, an unissued key attestation, an
+    unissued countersignature and an expired pair."""
+    from timing_analysis import _counted
+
+    def fresh(**kw):
+        chip = Chip()
+        rec = chip.open_session(make_agreement(0, 1, **kw))
+        return chip, rec
+
+    states = []
+    chip, rec = fresh()
+    states.append(("valid", chip, rec, True))
+    chip, rec = fresh()
+    rec.att_k = bytes([rec.att_k[0] ^ 0xFF]) + rec.att_k[1:]
+    states.append(("forged key", chip, rec, False))
+    chip, rec = fresh()
+    rec.att_a = bytes([rec.att_a[0] ^ 0xFF]) + rec.att_a[1:]
+    states.append(("forged counter", chip, rec, False))
+    chip, rec = fresh(key_valid=False)
+    states.append(("no key attestation", chip, rec, False))
+    chip, rec = fresh(authenticated=False)
+    states.append(("no countersignature", chip, rec, False))
+    chip, rec = fresh()
+    chip.tick_count = rec.t_exp
+    states.append(("expired", chip, rec, False))
+
+    rows = []
+    all_ok = True
+    for name, chip, rec, want_truth in states:
+        truth, macs, compares = _counted(
+            lambda chip=chip, rec=rec: chip._attestations_verify(rec))
+        good = (truth == want_truth and macs == 2 and compares == 2
+                and chip.attestation_valid(rec) == want_truth)
+        rows.append((name, truth, macs, compares))
+        all_ok = all_ok and good
+    report("T-CWORK-01", "Constant-work verification: 2 MACs and 2 compares in all six attestation states; truth values unchanged",
+           all_ok, f"states={rows}")
+
+
+def t_figures_audit():
+    """V0.6 unreproduced figures audit (spec 43): the published tick
+    model measured in the golden model gives all-to-all ticks
+    56/28/14/7 and peak queues per-cell 1, per-session 1, aggregate
+    equal to the lane count; a stated family of 133 alternative tick
+    rules contains no rule producing v0.6's 56/29/17/13 (closest
+    total distance 5) and no staged variant produces its peak
+    queues 32/32/27/26; the published pipeline listing measures
+    7 instructions / 7 ticks while two mutually incompatible
+    accounts fit v0.6's 30/37 exactly. The figures are retired,
+    not reproduced (FIGURES-RESULTS.md)."""
+    import figures_audit
+    r = figures_audit.run()
+    pub = r["published"]
+    pub_ok = all(
+        pub[p]["ticks"] == {1: 56, 2: 28, 4: 14, 8: 7}[p]
+        and pub[p]["delivered"] == 56 and pub[p]["bytes"] == 224
+        and pub[p]["peak_per_cell"] == 1
+        and pub[p]["peak_per_session"] == 1
+        and pub[p]["peak_aggregate"] == p
+        for p in (1, 2, 4, 8))
+    staged_peaks = [tuple(res[p][1] for p in (1, 2, 4, 8))
+                    for res in r["staged"].values()]
+    ok = (pub_ok
+          and r["rules_tried"] == 133 and r["exact_matches"] == 0
+          and r["closest"][0] == 5
+          and (32, 32, 27, 26) not in staged_peaks
+          and r["pipeline"]["instructions"] == 7
+          and r["pipeline"]["ticks"] == 7
+          and r["pipeline"]["final"] == 19
+          and r["pipeline_fits_ok"])
+    report("T-FIG-01", "V0.6 figures audit: published model measured; 133 alternative rules, 0 exact matches; pipeline totals underdetermined -- figures retired (spec 43)",
+           ok, f"closest={r['closest']} staged={r['staged']}")
 
 
 def t_persist_restart_restores():
@@ -3040,6 +3549,344 @@ def t_rt_memory_physical_bound():
            ok, f"MEM_BYTES={MEM_BYTES} sizes={[len(m.data) for m in (mem, mem2, mem3)]}")
 
 
+def t_rt_inbox_bounded():
+    """RT-14 (red-team pass 7, 2026-12-21): a device's inbox grew
+    without bound -- every delivery ever observed was retained and
+    folded in full into every dashboard snapshot (Device.status),
+    so snapshot size and server work per snapshot grew linearly
+    with total deliveries over a run (pre-patch: 2,000 deliveries
+    -> a 2,000-entry inbox and a 115,072-byte status payload for
+    one device), while the application's event log is capped at
+    400 and the snapshot's delivery log is sliced to 16. The inbox
+    now retains the most recent INBOX_LIMIT entries; the total
+    deliveries observed are counted in full, separately."""
+    from octigard_app.devices import DeviceNetwork, INBOX_LIMIT
+    chip = Chip()
+    net = DeviceNetwork(chip)
+    net.add_device("PHONE-1", "PHONE", 0)
+    net.add_device("CAMERA-1", "CAMERA", 2)
+    net.connect("PHONE-1")
+    net.connect("CAMERA-1")
+    rec = net.open_agreement("PHONE-1", 2, quota=1 << 20)
+    n = INBOX_LIMIT + 50
+    sent = 0
+    for i in range(n):
+        if net.send("PHONE-1", 2, i):
+            sent += 1
+        chip.tick()
+    net.sync_inboxes()
+    dev = net.get("CAMERA-1")
+    st = dev.status()
+    ok = (rec is not None and rec.authorised and sent == n
+          and chip.packets_delivered == n
+          and len(dev.inbox) == INBOX_LIMIT
+          and st["delivered_to_device"] == n
+          and dev.inbox[0]["seq"] == n - INBOX_LIMIT
+          and dev.inbox[-1]["seq"] == n - 1
+          and dev.inbox[-1]["word"] == n - 1)
+    report("T-RT-14", "Red team: device inbox is bounded; total deliveries observed are counted in full",
+           ok, f"deliveries={n} retained={len(dev.inbox)} total={st['delivered_to_device']}")
+
+
+def t_rt_fetch_program_validation():
+    """RT-15 (red-team pass 8, 2026-12-22): Chip.load_program
+    validated only an instruction's opcode name. Malformed fetched
+    instructions loaded cleanly and then raised IndexError /
+    TypeError out of Chip.tick's fetch phase -- the tick crashed,
+    no fault was counted, the CPU never halted, and every later
+    tick crashed the same way (pre-patch: ("MOVI", 1), ("BRA",),
+    ("ADD", 0, 1) and nine more shapes). A negative register index
+    was worse: ("MOVI", -1, 0xAB) silently wrote register 7. The
+    cell argument was likewise unvalidated: load_program(-1, ...)
+    loaded a program that could never fetch and reset cell 7's
+    program counter and halt flag (cpus[-1]). load_program now
+    refuses, with ValueError and nothing loaded: a cell that is
+    not an integer in range, any instruction of the wrong arity,
+    any register operand that is not an integer in 0..7, and a
+    non-integer MOVI value. Branch targets keep their section 39
+    fetch-time semantics (an out-of-range target loads, then
+    halts fail-closed with a fault counted -- T-FETCH-02)."""
+    bad_programs = [
+        [("MOVI", 1)], [("MOVI",)], [("BRA",)], [("BZ", 0)],
+        [("ADD", 0, 1)], [("LOAD", 0)], [("HALT", 99)],
+        [("MOVI", 99, 7)], [("MOVI", -1, 0xAB)],
+        [("MOVI", "r1", 7)], [("MOVI", True, 7)],
+        [("MOVI", 1, "x")], [("BZ", 99, 0)],
+        [("MOVI", 1, 4), ("STORE", 99, 1)],
+    ]
+    refusals = []
+    for prog in bad_programs:
+        chip = Chip()
+        chip.bind_job(0, "J")
+        try:
+            chip.load_program(0, prog, "J")
+            refusals.append(False)
+        except ValueError:
+            refusals.append(not chip.cell_programs)
+        # A refused program must leave tick() intact.
+        chip.tick()
+    bad_cells = []
+    for cell in (-1, 8, 99, "0", 1.5, True):
+        chip = Chip()
+        chip.cpus[7].halted = True
+        try:
+            chip.load_program(cell, [("HALT",)], "J")
+            bad_cells.append(False)
+        except ValueError:
+            bad_cells.append(not chip.cell_programs
+                             and chip.cpus[7].halted)
+    # Sanity: a valid program still loads and runs, and an
+    # out-of-range branch target still loads and halts at fetch.
+    chip = Chip()
+    chip.bind_job(0, "J")
+    chip.load_program(0, [("MOVI", 0, 5), ("HALT",)], "J")
+    chip.tick()
+    ran = chip.cpus[0].reg[0] == 5
+    chip2 = Chip()
+    chip2.bind_job(0, "J")
+    chip2.load_program(0, [("BRA", 99), ("HALT",)], "J")
+    chip2.tick()
+    branch_fault = (chip2.cpus[0].halted and chip2.fetch_faults[0] == 1)
+    ok = all(refusals) and all(bad_cells) and ran and branch_fault
+    report("T-RT-15", "Red team: fetched-program validation -- malformed instructions and cells refused at load; tick never crashes",
+           ok, f"program refusals={refusals} cell refusals={bad_cells} "
+               f"valid ran={ran} branch fault preserved={branch_fault}")
+
+
+def t_rt_drive_cell_validation():
+    """Red-team pass 9 (RT-16): Chip.drive never validated its cell
+    argument. Cells 99 / "1" / 1.5 raised IndexError / TypeError
+    inside tick's compute phase (pass 6, informational), but a
+    NEGATIVE cell did not raise at all: drive(-1, ("MOVI", 0, 0xAB))
+    silently executed on cell 7 (Python negative indexing of the
+    CPU list) and wrote register 7's file, and drive(True, ...)
+    executed on cell 1 -- a driven instruction landed on a cell the
+    caller never named, including under another pair's session key.
+    drive now refuses, with ValueError at presentation time and
+    nothing queued: any cell that is not an integer (bools
+    excluded) in 0..7. Valid driven instructions are unchanged."""
+    refusals = []
+    for cell in (-1, -7, 8, 99, "1", 1.5, True, None):
+        chip = Chip()
+        try:
+            chip.drive(cell, ("MOVI", 0, 0xAB))
+            refusals.append(False)
+        except ValueError:
+            refusals.append(not chip._pending_compute)
+        chip.tick()  # a refused drive must leave tick() intact
+        refusals[-1] = refusals[-1] and all(
+            chip.cpus[i].reg[0] == 0 for i in range(8))
+    # queue_compute (the kept alias) goes through the same gate.
+    chip = Chip()
+    try:
+        chip.queue_compute(-1, ("MOVI", 0, 0xAB))
+        alias_refused = False
+    except ValueError:
+        alias_refused = not chip._pending_compute
+    chip.tick()
+    alias_clean = all(chip.cpus[i].reg[0] == 0 for i in range(8))
+    # Sanity: a valid driven instruction still executes on its cell.
+    chip = Chip()
+    chip.drive(7, ("MOVI", 0, 0xAB))
+    chip.tick()
+    ran = chip.cpus[7].reg[0] == 0xAB
+    ok = all(refusals) and alias_refused and alias_clean and ran
+    report("T-RT-16", "Red team: driven-instruction cell validation -- negative/bool/out-of-range cells refused at drive time; no wrong-cell execution",
+           ok, f"refusals={refusals} alias refused={alias_refused} "
+               f"alias clean={alias_clean} valid ran={ran}")
+
+
+def t_rt_cdc_payload_snapshot():
+    """Red-team pass 10 (RT-17): the section 41 CDC posts stored the
+    payload by reference. A poster that mutated or reused its buffer
+    between post and crossing silently rewrote an accepted message:
+    a dict posted as {'v': 1} and then set to {'v': 2} was delivered
+    as {'v': 2} under sequence 0, and two posts of one reused buffer
+    delivered the second content twice -- section 41 states an
+    accepted message is never overwritten. The posts now snapshot
+    the payload at post time (a synchroniser FIFO copies its input);
+    later mutation of the poster's object changes nothing in
+    flight or delivered, in either direction."""
+    chip = Chip()
+    buf = {"v": 1}
+    seq_a = chip.cdc_post_host(buf)
+    buf["v"] = 2
+    seq_b = chip.cdc_post_host(buf)
+    chip.tick()
+    chip.tick()
+    h2c = (seq_a == 0 and seq_b == 1
+           and chip.cdc_core_inbox[0][1] == {"v": 1}
+           and chip.cdc_core_inbox[1][1] == {"v": 2}
+           and chip.cdc_core_inbox[0][1] is not buf
+           and chip.cdc_core_inbox[0][1] is not chip.cdc_core_inbox[1][1])
+    buf["v"] = 3  # mutation after delivery changes nothing delivered
+    h2c = h2c and chip.cdc_core_inbox[0][1] == {"v": 1}
+    chip2 = Chip()
+    lst = [1]
+    chip2.cdc_post_core(lst)
+    lst.append(99)
+    chip2.host_tick(2)
+    c2h = chip2.cdc_host_inbox == [(0, [1], 2)]
+    chip3 = Chip()
+    chip3.cdc_post_host("PLAIN")
+    chip3.tick()
+    chip3.tick()
+    plain = chip3.cdc_core_inbox == [(0, "PLAIN", 2)]
+    ok = h2c and c2h and plain
+    report("T-RT-17", "Red team: CDC payload is snapshotted at post time -- a reused/mutated buffer cannot rewrite an accepted crossing message",
+           ok, f"h2c={h2c} c2h={c2h} plain={plain} inbox={chip.cdc_core_inbox}")
+
+
+def t_rt_cell_identity_aliasing():
+    """Red-team pass 12 (RT-18): two cell-taking acts still accepted
+    a cell identity that is not an integer in 0..7, and Python's
+    equality made it alias a real cell instead of failing closed.
+    bind_job(True, 'J') and bind_job(1.0, 'J') bound cell 1 (the
+    dict lookup cell_jobs.get(1) matches both keys): a driven STORE
+    on cell 1 then executed under job J, and a fetched program on
+    cell 1 ran under a binding no valid bind call had made --
+    pass 9's S5 note tested only bind_job(-1), which is inert.
+    open_session with agreement source True (or dest True)
+    established authorised and delivered: the bool indexed the
+    point list and the guard-key dict as cell 1 / cell 0. drive
+    (RT-16) and load_program (RT-15) already refuse such cells at
+    presentation; bind_job and open_session now do the same --
+    ValueError, nothing bound, no session created."""
+    def store_word(chip, cell):
+        chip.memories[cell].add_region("J", 0, 64, 1)
+        chip.drive(cell, ("MOVI", 0, 0xBEEF))
+        chip.drive(cell, ("MOVI", 1, 0))
+        chip.drive(cell, ("STORE", 0, 1))
+        chip.tick()
+        return int.from_bytes(chip.memories[cell].data[0:4], "little")
+
+    bind_refusals = []
+    for bad in (True, 1.0, 7.0, -1, 8, "1", 1.5, None):
+        chip = Chip()
+        try:
+            chip.bind_job(bad, "J")
+            bind_refusals.append(False)
+        except ValueError:
+            bind_refusals.append(not chip.cell_jobs)
+    # The alias executions are refused: no binding, STORE denied.
+    chip = Chip()
+    try:
+        chip.bind_job(True, "J")
+    except ValueError:
+        pass
+    alias_bind_clean = store_word(chip, 1) == 0
+    chip = Chip()
+    try:
+        chip.bind_job(7.0, "J")
+    except ValueError:
+        pass
+    alias_bind7_clean = store_word(chip, 7) == 0
+    # Sanity: a valid binding still executes.
+    chip = Chip()
+    chip.bind_job(1, "J")
+    bind_ran = store_word(chip, 1) == 0xBEEF
+
+    open_refusals = []
+    for src, dst in ((True, 2), (0, True), (1.0, 2), (0, 2.0),
+                     (-1, 2), (0, 8), ("0", 2)):
+        chip = Chip()
+        ag = make_agreement(src, dst, quota=1024, expiry=10 ** 9)
+        try:
+            chip.open_session(ag)
+            open_refusals.append(False)
+        except ValueError:
+            open_refusals.append(not chip.sessions
+                                 and chip.packets_delivered == 0)
+    # Sanity: a valid pair still establishes and delivers, and a
+    # self-pair still opens (unauthorised, as LC decides).
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=1024, expiry=10 ** 9)
+    rec = chip.open_session(ag)
+    sent = chip.send(make_request(ag), 0x77)
+    chip.tick()
+    open_ran = (rec is not None and rec.authorised and sent
+                and chip.packets_delivered == 1)
+    chip = Chip()
+    self_rec = chip.open_session(make_agreement(0, 0))
+    self_ok = self_rec is not None and not self_rec.authorised
+    ok = (all(bind_refusals) and alias_bind_clean and alias_bind7_clean
+          and bind_ran and all(open_refusals) and open_ran and self_ok)
+    report("T-RT-18", "Red team: cell identity is validated at bind_job and open_session -- bool/float/out-of-range cells refused, no aliased binding or session",
+           ok, f"bind refusals={bind_refusals} alias clean={alias_bind_clean}/{alias_bind7_clean} "
+               f"bind ran={bind_ran} open refusals={open_refusals} open ran={open_ran} self={self_ok}")
+
+
+def t_rt_agreement_field_types():
+    """Red-team pass 13 (RT-19): open_session validated the
+    agreement's cells (RT-18) but not the types of its numeric
+    fields. A bool epoch or classification established authorised
+    and delivered (True == 1 in every comparison, but 'True' in the
+    attestation and revocation encodings -- and a revoked
+    bool-epoch identity exports a revocation entry the section-27
+    validator itself refuses, so the protected-state save raises);
+    a float quota / epoch / ttl delivered under a non-integer
+    agreement; string fields raised TypeError inside establishment,
+    and because the section-26 authority encoding joins str()
+    fields with '|', a string classification or expiry carrying
+    the separator made two different agreements share one encoding
+    -- a proof issued for one passed the gate for the other.
+    Every numeric agreement field (epoch, classification, quota,
+    expiry, and each TTL component when present) must now be an
+    integer (bools excluded) at presentation, else ValueError,
+    no record created, and the gate is never reached."""
+    refusals = []
+    for over in (dict(epoch=True), dict(epoch=1.0), dict(epoch="1"),
+                 dict(cls=True), dict(cls=1.0), dict(cls="1|4096"),
+                 dict(quota=True), dict(quota=4096.9), dict(quota="4096"),
+                 dict(expiry="999999"), dict(expiry=10.0 ** 9),
+                 dict(ttl_req=True), dict(ttl_req=2.5), dict(ttl_lv="5")):
+        chip = Chip()
+        ag = make_agreement(0, 1, **over)
+        try:
+            chip.open_session(ag)
+            refusals.append(False)
+        except ValueError:
+            refusals.append(not chip.sessions
+                            and chip.packets_delivered == 0)
+    # The authority collision is refused before the gate: a proof
+    # issued for the string-classification agreement no longer
+    # reaches verification for any other agreement.
+    key = b"K" * 32
+    chip = Chip(authority_key=key, require_authority=True)
+    ag_s = make_agreement(0, 2, cls="1|4096", quota=7, expiry=10 ** 9)
+    proof_s = authority_mac(key, "open", ag_s.epoch, repr(ag_s.job),
+                            ag_s.source, ag_s.dest, ag_s.classification,
+                            ag_s.quota, ag_s.expiry)
+    ag_t = make_agreement(0, 2, cls=1, quota=4096, expiry="7|1000000000")
+    collision_refused = False
+    try:
+        chip.open_session(ag_t, proof=proof_s)
+    except ValueError:
+        collision_refused = not chip.sessions
+    # Sanity: a plain integer agreement still establishes, delivers,
+    # and its revocation identity passes the section-27 validator.
+    chip = Chip()
+    ag = make_agreement(0, 1, quota=1024, expiry=10 ** 9)
+    rec = chip.open_session(ag)
+    sent = chip.send(make_request(ag), 0x77)
+    chip.tick()
+    ran = (rec is not None and rec.authorised and sent
+           and chip.packets_delivered == 1)
+    chip.schedule_revocation((0, 1))
+    chip.tick()
+    from octigard_app.provisioning import validate_revocation_entry
+    try:
+        for e in chip.export_protected_state()["revoked"]:
+            validate_revocation_entry(e)
+        export_valid = True
+    except ValueError:
+        export_valid = False
+    ok = all(refusals) and collision_refused and ran and export_valid
+    report("T-RT-19", "Red team: agreement numeric fields are type-validated at open_session -- bool/float/string epoch, classification, quota, expiry and TTL refused; authority-encoding collision closed",
+           ok, f"refusals={refusals} collision refused={collision_refused} "
+               f"valid ran={ran} export valid={export_valid}")
+
+
 def main():
     print("OCTIGARD V1 TEST SUITE -- stdlib only")
     print("Suites: v0.7 carried over (24 v0.6 regression + 8 C2B + 20 "
@@ -3053,7 +3900,19 @@ def main():
           " + red-team pass 3 (1)"
           " + red-team pass 4 (1)"
           " + daily development 2026-12-19 (1)"
-          " + red-team pass 6 (1)")
+          " + red-team pass 6 (1)"
+          " + daily development 2026-12-21 (1)"
+          " + red-team pass 7 (1)"
+          " + daily development 2026-12-22 (2)"
+          " + red-team pass 8 (1)"
+          " + daily development 2026-12-23 (2)"
+          " + red-team pass 9 (1)"
+          " + daily development 2026-12-24 (2)"
+          " + red-team pass 10 (1)"
+          " + daily development 2026-12-25 (1)"
+          " + daily development 2026-12-26 (1)"
+          " + red-team pass 12 (1)"
+          " + red-team pass 13 (1)")
     print("=" * 72)
     # v0.6 regression
     t_core()
@@ -3154,7 +4013,17 @@ def main():
     t_rtl_guard_state_machine()
     t_rtl_session_epoch()
     t_rtl_region_table_walk()
+    t_solver_discharge()
+    t_solver_extension()
+    t_fetch_sequential_and_loop()
+    t_fetch_binding_stall_and_faults()
+    t_sensor_sampling_and_quell()
+    t_sensor_fault_revocation_and_reset()
+    t_clock_domain_independence_and_h2c()
+    t_clock_c2h_overflow_and_reset()
     t_timing_decision_paths()
+    t_constant_work_verification()
+    t_figures_audit()
     # Application: device layer + provisioning/dashboard security
     t_dev_no_agreement_denied()
     t_dev_quota_midstream()
@@ -3185,6 +4054,17 @@ def main():
     # Red-team pass 4 regression tests
     t_rt_inbox_word_attribution()
     t_rt_memory_physical_bound()
+    # Red-team pass 7 regression tests
+    t_rt_inbox_bounded()
+    # Red-team pass 8 regression tests
+    t_rt_fetch_program_validation()
+    # Red-team pass 9 regression tests
+    t_rt_drive_cell_validation()
+    # Red-team pass 10 regression tests
+    t_rt_cdc_payload_snapshot()
+    # Red-team pass 12 regression tests
+    t_rt_cell_identity_aliasing()
+    t_rt_agreement_field_types()
     print("=" * 72)
     passed = sum(1 for r in RESULTS if r[2])
     failed = [r for r in RESULTS if not r[2]]

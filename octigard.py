@@ -43,6 +43,7 @@ Python standard library only. Deterministic: no wall clock, no
 unseeded randomness anywhere in this module.
 """
 
+import copy
 import hashlib
 import hmac
 import math
@@ -78,6 +79,16 @@ DELTA = 0
 # 1 -> 2 -> 4 lanes), and v0.6's provisional count, now calibrated.
 DEFAULT_LANES = 4
 
+# Multi-clock integration (spec section 41): the host clock domain
+# crosses into the core domain (and back) through a synchroniser
+# FIFO per direction. The synchroniser latency is CDC_SYNC_STAGES
+# ticks of the DESTINATION domain -- the model form of a two-flop
+# synchroniser -- and each FIFO holds at most CDC_DEPTH messages
+# in flight; a post to a full FIFO is refused, never dropped after
+# acceptance and never overwritten.
+CDC_SYNC_STAGES = 2
+CDC_DEPTH = 4
+
 # U-12: the overlap factor eta carries the value the v0.6 document
 # states as a scheduler target (sec.10): 15%.
 ETA_OVERLAP = 0.15
@@ -103,18 +114,24 @@ class Point:
 
 class CPU:
     OPS = ("ADD", "SUB", "MUL", "AND", "OR", "XOR", "MOVI", "LOAD", "STORE", "HALT")
+    # Branch operations (spec section 39): their only effect is on
+    # the program counter. BRA takes an absolute instruction index;
+    # BZ / BNZ take a register and an absolute instruction index.
+    BRANCH_OPS = ("BRA", "BZ", "BNZ")
 
     def __init__(self):
         self.reg = [0] * 8
         self.halted = False
         self.instructions_executed = 0
+        self.pc = 0
 
     def reset(self):
         """V1 reset state: registers zeroed, halt flag cleared,
-        executed-instruction count zeroed."""
+        executed-instruction count zeroed, program counter zeroed."""
         self.reg = [0] * 8
         self.halted = False
         self.instructions_executed = 0
+        self.pc = 0
 
     def alu(self, op, a, b):
         if op == "ADD": return (a + b) & MASK
@@ -144,10 +161,23 @@ class CPU:
             addr = self.reg[instr[2]]
             if not memory.write(self, addr, self.reg[instr[1]], region, job):
                 return False
+        elif op == "BRA":
+            self.pc = instr[1]
+            self.instructions_executed += 1
+            return True
+        elif op == "BZ":
+            self.pc = instr[2] if self.reg[instr[1]] == 0 else self.pc + 1
+            self.instructions_executed += 1
+            return True
+        elif op == "BNZ":
+            self.pc = instr[2] if self.reg[instr[1]] != 0 else self.pc + 1
+            self.instructions_executed += 1
+            return True
         elif op == "HALT":
             self.halted = True
         else:
             raise ValueError(op)
+        self.pc += 1
         self.instructions_executed += 1
         return True
 
@@ -326,6 +356,19 @@ def _revocation_identity(entry):
             or not isinstance(job, str):
         raise ValueError(f"malformed revocation entry: {entry!r}")
     return entry
+
+
+def _cdc_snapshot(payload):
+    """Snapshot a CDC payload at post time (spec section 41;
+    red-team pass 10, RT-17). A synchroniser FIFO copies its input
+    at the post: the queued message is the payload as posted, and
+    the poster's later mutation or reuse of its buffer cannot
+    rewrite an accepted message in flight or already delivered.
+    A payload that cannot be copied is carried as presented."""
+    try:
+        return copy.deepcopy(payload)
+    except Exception:
+        return payload
 
 
 # --------------------------------------------------------------------------
@@ -679,6 +722,67 @@ class Chip:
         # driven LOAD/STORE executes under the bound job; with no
         # binding it is denied by memory admission, as in V1.
         self.cell_jobs = {}
+        # Loaded programs for instruction fetch (spec section 39):
+        # cell -> (job, [instr, ...]). A program is execution
+        # context, like the job binding: reset clears it. The fetch
+        # counters are per power cycle: stalls count ticks on which
+        # a loaded, unhalted program could not execute (no or wrong
+        # job binding, or a denied LOAD/STORE, retried next tick);
+        # faults count fail-closed halts (fetch past the end of the
+        # program, or a branch target outside it).
+        self.cell_programs = {}
+        self.fetch_stalls = {i: 0 for i in range(N_CELLS)}
+        self.fetch_faults = {i: 0 for i in range(N_CELLS)}
+        # Sensor system S_i (spec section 40): the model-level form
+        # of each cell's hardware sensor system. S_i samples once
+        # per tick, at the end of the tick, and derives each cell's
+        # health from engine facts only -- the same rule section 28
+        # pins on the software telemetry: S_i asserts no state the
+        # engine did not produce, and nothing in admission,
+        # forwarding or compute ever reads S_i (telemetry observes;
+        # it does not gate). Health is "OK", "DEGRADED" or "FAULT"
+        # per cell; the derivation is stated in section 40. The
+        # counters are per power cycle: deliveries to the cell,
+        # record closes involving the cell (any cause), and the
+        # sampled quell-held and attestation-fault counts. The
+        # event log records health transitions only, as
+        # (tick, cell, old, new). Reset returns every cell to OK
+        # with zeroed counters and an empty log (section 17).
+        self.sensor_health = ["OK" for _ in range(N_CELLS)]
+        self.sensor_deliveries = [0] * N_CELLS
+        self.sensor_clears = [0] * N_CELLS
+        self.sensor_quell_held = [0] * N_CELLS
+        self.sensor_att_faults = [0] * N_CELLS
+        self.sensor_events = []
+        self.sensor_sample_tick = 0
+        # Cells whose records a revocation closed since the last
+        # sample; consumed by _sensor_sample.
+        self._sensor_revoked_cells = set()
+        # Multi-clock integration (spec section 41): the core
+        # domain is the tick model of section 13 -- tick_count is
+        # its clock. The host domain has its own clock,
+        # host_tick_count, advanced only by host_tick(); neither
+        # clock advances the other. Crossings travel through one
+        # synchroniser FIFO per direction: a pending entry is
+        # [sequence, payload, destination ticks remaining], the
+        # remaining count starting at CDC_SYNC_STAGES and falling
+        # by one per destination-domain tick; at zero the message
+        # moves, in FIFO order, to the destination inbox, exactly
+        # once. Inboxes hold (sequence, payload, delivery tick of
+        # the destination domain). Sequence numbers are per
+        # direction, per power cycle, from 0. Overflow counters
+        # count refused posts. All of it is per power cycle:
+        # reset clears clocks, FIFOs, inboxes and counters alike
+        # (section 17).
+        self.host_tick_count = 0
+        self._cdc_pending_h2c = []   # host -> core, counts core ticks
+        self._cdc_pending_c2h = []   # core -> host, counts host ticks
+        self.cdc_core_inbox = []     # delivered host -> core
+        self.cdc_host_inbox = []     # delivered core -> host
+        self._cdc_seq_h2c = 0
+        self._cdc_seq_c2h = 0
+        self.cdc_overflow_h2c = 0
+        self.cdc_overflow_c2h = 0
 
     # -- agreement authority (spec section 26) -------------------------------
     def _authority_gate(self, proof, action, *fields):
@@ -751,12 +855,174 @@ class Chip:
         return (tuple(self.cpus[i].reg), bytes(self.memories[i].data),
                 self.guards[i].state)
 
+    # -- sensor system S_i (spec section 40) ---------------------------------
+    def sensor_state(self, i):
+        """The latest S_i sample for cell i (spec section 40): its
+        derived health, the tick at which it was sampled, and the
+        per-cell counters the sample rests on. A pure read: calling
+        it changes no state, and no engine path consults it --
+        telemetry observes the engine, it does not gate it."""
+        return {"cell": i,
+                "health": self.sensor_health[i],
+                "sample_tick": self.sensor_sample_tick,
+                "deliveries": self.sensor_deliveries[i],
+                "clears": self.sensor_clears[i],
+                "quell_held": self.sensor_quell_held[i],
+                "attestation_faults": self.sensor_att_faults[i],
+                "fetch_stalls": self.fetch_stalls[i],
+                "fetch_faults": self.fetch_faults[i],
+                "guard_state": self.guards[i].state}
+
+    def _sensor_sample(self):
+        """Sample S_i once, at the end of a tick (spec section 40).
+        Health derivation, per cell: FAULT if any open, authorised
+        record involving the cell holds attestations that do not
+        verify against the live record (evidence the engine itself
+        produced has failed); otherwise DEGRADED if any open record
+        involving the cell is QUELL-held at the sample, or a
+        revocation closed a record involving the cell in the tick
+        just ended, or the cell has counted a fetch fault in this
+        power cycle (the fetch-fault term is cumulative -- latched
+        until reset -- the quell and revocation terms are sampled
+        conditions of the tick just ended); otherwise OK. Only
+        transitions are logged."""
+        revoked = self._sensor_revoked_cells
+        self._sensor_revoked_cells = set()
+        for i in range(N_CELLS):
+            quell_held = 0
+            att_faults = 0
+            for (src, dst), rec in self.sessions.items():
+                if not rec.open or (src != i and dst != i):
+                    continue
+                if rec.Q == 0:
+                    quell_held += 1
+                if rec.authorised and not self._attestations_verify(rec):
+                    att_faults += 1
+            self.sensor_quell_held[i] = quell_held
+            self.sensor_att_faults[i] = att_faults
+            if att_faults:
+                health = "FAULT"
+            elif quell_held or i in revoked or self.fetch_faults[i] > 0:
+                health = "DEGRADED"
+            else:
+                health = "OK"
+            if health != self.sensor_health[i]:
+                self.sensor_events.append(
+                    (self.tick_count, i, self.sensor_health[i], health))
+                self.sensor_health[i] = health
+        self.sensor_sample_tick = self.tick_count
+
+    # -- multi-clock integration (spec section 41) ---------------------------
+    def clock_state(self):
+        """The two clock domains and the crossing state between
+        them (spec section 41). A pure read: calling it changes
+        no state, and no engine path consults the host domain --
+        the fabric, sessions and compute run in the core domain
+        only."""
+        return {"core_tick": self.tick_count,
+                "host_tick": self.host_tick_count,
+                "pending_h2c": len(self._cdc_pending_h2c),
+                "pending_c2h": len(self._cdc_pending_c2h),
+                "core_inbox": len(self.cdc_core_inbox),
+                "host_inbox": len(self.cdc_host_inbox),
+                "overflow_h2c": self.cdc_overflow_h2c,
+                "overflow_c2h": self.cdc_overflow_c2h}
+
+    def host_tick(self, n=1):
+        """Advance the host clock domain by n ticks (spec section
+        41). A host tick runs no core phase: it does not decrement
+        any R_n, process any revocation, move any packet, execute
+        any instruction or sample S_i. Its only effect inside the
+        chip is on the core -> host synchroniser FIFO, whose
+        entries count destination (host) ticks. Returns the new
+        host tick count."""
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise ValueError("host_tick count must be a positive integer")
+        for _ in range(n):
+            self.host_tick_count += 1
+            self._cdc_advance("c2h")
+        return self.host_tick_count
+
+    def cdc_post_host(self, payload):
+        """Post a host-domain message for the core domain (spec
+        section 41). The message crosses only on core ticks: it
+        lands in cdc_core_inbox after CDC_SYNC_STAGES core ticks,
+        in FIFO order, exactly once. Returns the message's
+        per-direction sequence number, or None if the FIFO is
+        full -- a refused post is counted, changes no queued
+        message, and is the poster's to retry (source-held, the
+        section 13 rule at the domain boundary). A crossing
+        message is a host-integration signal only: it is not a
+        packet, carries no agreement authority (section 26), and
+        no fabric path reads it -- there is no side door
+        (section 31)."""
+        if len(self._cdc_pending_h2c) >= CDC_DEPTH:
+            self.cdc_overflow_h2c += 1
+            return None
+        seq = self._cdc_seq_h2c
+        self._cdc_seq_h2c += 1
+        self._cdc_pending_h2c.append(
+            [seq, _cdc_snapshot(payload), CDC_SYNC_STAGES])
+        return seq
+
+    def cdc_post_core(self, payload):
+        """Post a core-domain message for the host domain (spec
+        section 41): the mirror of cdc_post_host. The message
+        lands in cdc_host_inbox after CDC_SYNC_STAGES host ticks,
+        counted by host_tick() alone -- core ticks do not move
+        it. Returns the sequence number, or None on a full FIFO
+        (counted, nothing queued)."""
+        if len(self._cdc_pending_c2h) >= CDC_DEPTH:
+            self.cdc_overflow_c2h += 1
+            return None
+        seq = self._cdc_seq_c2h
+        self._cdc_seq_c2h += 1
+        self._cdc_pending_c2h.append(
+            [seq, _cdc_snapshot(payload), CDC_SYNC_STAGES])
+        return seq
+
+    def _cdc_advance(self, direction):
+        """Run one destination-domain tick of a synchroniser FIFO
+        (spec section 41): every pending entry's remaining count
+        falls by one; entries reaching zero move to the
+        destination inbox in FIFO order, exactly once, stamped
+        with the destination tick that delivered them."""
+        if direction == "h2c":
+            pending, inbox, now = (self._cdc_pending_h2c,
+                                   self.cdc_core_inbox, self.tick_count)
+        else:
+            pending, inbox, now = (self._cdc_pending_c2h,
+                                   self.cdc_host_inbox,
+                                   self.host_tick_count)
+        still = []
+        for seq, payload, remaining in pending:
+            remaining -= 1
+            if remaining <= 0:
+                inbox.append((seq, payload, now))
+            else:
+                still.append([seq, payload, remaining])
+        if direction == "h2c":
+            self._cdc_pending_h2c = still
+        else:
+            self._cdc_pending_c2h = still
+
     def drive(self, cell, instr, session_key=None):
         """Present an admitted instruction to a cell's processing
         environment. It executes in the Compute phase of the next tick,
         clocked by the common clock (U-03) -- never immediately, and
         never if its session was revoked before that phase (v0.6:
-        an instruction cannot bypass a processed revocation)."""
+        an instruction cannot bypass a processed revocation).
+        The cell is validated at presentation (red-team pass 9,
+        RT-16): it must be an integer (bools excluded) in
+        0..N_CELLS-1, else ValueError and nothing is queued --
+        previously a negative cell silently executed on the
+        last-indexed cell (drive(-1, ...) ran on cell 7) and an
+        out-of-range or mistyped cell raised inside tick."""
+        if (not isinstance(cell, int) or isinstance(cell, bool)
+                or not 0 <= cell < N_CELLS):
+            raise ValueError(
+                f"drive cell must be an integer in 0..{N_CELLS - 1}, "
+                f"got {cell!r}")
         self._pending_compute.append((cell, instr, session_key))
 
     # Kept name from the earlier harnesses; drive() is the v0.7 term.
@@ -772,8 +1038,130 @@ class Chip:
         the cell's execution context -- reset clears it with the
         region table. It is not an agreement and grants no
         communication authority: memory authority and communication
-        authority remain independent (spec section 6)."""
+        authority remain independent (spec section 6).
+        The cell is validated at presentation, as in drive
+        (RT-16) and load_program (RT-15) (red-team pass 12,
+        RT-18): it must be an integer (bools excluded) in
+        0..N_CELLS-1, else ValueError and nothing is bound --
+        previously bind_job(True, job) and bind_job(1.0, job)
+        silently bound cell 1, because the binding dict's lookup
+        by the real cell matches both keys, so a driven STORE and
+        a fetched program executed under a job bound to no valid
+        cell."""
+        if (not isinstance(cell, int) or isinstance(cell, bool)
+                or not 0 <= cell < N_CELLS):
+            raise ValueError(
+                f"bind_job cell must be an integer in "
+                f"0..{N_CELLS - 1}, got {cell!r}")
         self.cell_jobs[cell] = job
+
+    # -- instruction fetch (spec section 39) ----------------------------------
+    def load_program(self, cell, program, job):
+        """Load a program for fetched execution on a cell, owned by
+        a job. The program is a non-empty sequence of instruction
+        tuples over the section 5 operations plus the branch
+        operations BRA / BZ / BNZ (spec section 39); anything else
+        is refused with ValueError and nothing is loaded. Loading
+        sets the cell's program counter to 0 and clears its halt
+        flag, so a loaded program is ready to run. Fetch itself is
+        gated by job binding: the program executes only while the
+        cell's bound job is the program's job (Chip._fetch_phase).
+        Loading is an operator action on the model, of the same
+        standing as bind_job: it is not an agreement and grants no
+        communication authority.
+        Validation is complete, not opcode-only (red-team pass 8,
+        RT-15): the cell must be an integer in range -- cell -1
+        previously indexed cpus[-1] and reset cell 7's program
+        counter and halt flag while loading a program keyed -1
+        that could never fetch -- and every instruction must carry
+        exactly its operation's operands, with register operands
+        integers in 0..7 and a MOVI value an integer. Before this,
+        a malformed instruction (wrong arity, register 99, a
+        string register) loaded cleanly and raised IndexError /
+        TypeError out of tick()'s fetch phase on every tick --
+        no stall, no fault, no halt -- and a negative register
+        operand silently aliased register 7. Branch targets are
+        deliberately NOT range-checked here: section 39 gives
+        them fetch-time semantics (halt fail-closed, fault
+        counted), pinned by T-FETCH-02."""
+        if isinstance(cell, bool) or not isinstance(cell, int) \
+                or not (0 <= cell < N_CELLS):
+            raise ValueError(f"bad cell {cell!r}")
+        if not program:
+            raise ValueError("program must be non-empty")
+
+        def _reg(v):
+            return isinstance(v, int) and not isinstance(v, bool) \
+                and 0 <= v < 8
+
+        prog = []
+        for instr in program:
+            if not isinstance(instr, (tuple, list)) or not instr \
+                    or instr[0] not in CPU.OPS + CPU.BRANCH_OPS:
+                raise ValueError(f"bad instruction {instr!r}")
+            op = instr[0]
+            if op == "MOVI":
+                shape_ok = len(instr) == 3 and _reg(instr[1]) \
+                    and isinstance(instr[2], int) \
+                    and not isinstance(instr[2], bool)
+            elif op in ("ADD", "SUB", "MUL", "AND", "OR", "XOR"):
+                shape_ok = len(instr) == 4 \
+                    and all(_reg(v) for v in instr[1:])
+            elif op in ("LOAD", "STORE"):
+                shape_ok = len(instr) == 3 \
+                    and all(_reg(v) for v in instr[1:])
+            elif op == "HALT":
+                shape_ok = len(instr) == 1
+            elif op == "BRA":
+                shape_ok = len(instr) == 2
+            else:   # BZ / BNZ: register operand; target at fetch
+                shape_ok = len(instr) == 3 and _reg(instr[1])
+            if not shape_ok:
+                raise ValueError(f"bad instruction {instr!r}")
+            prog.append(tuple(instr))
+        self.cell_programs[cell] = (job, prog)
+        self.cpus[cell].pc = 0
+        self.cpus[cell].halted = False
+        return True
+
+    def _fetch_phase(self):
+        """Fetch and execute at most one instruction per cell, in
+        the Compute phase (spec section 39). A cell fetches only
+        while a program is loaded, the CPU is not halted, and the
+        cell's bound job is the program's job; otherwise the tick
+        is a stall and the program counter does not move. A fetched
+        LOAD/STORE denied by memory admission also stalls: the
+        counter does not advance and the instruction is retried on
+        the next tick. Fetch past the end of the program, or a
+        branch whose target lies outside it, halts the CPU
+        fail-closed and counts a fetch fault; the faulting
+        instruction is not executed and not counted."""
+        for cell in range(N_CELLS):
+            entry = self.cell_programs.get(cell)
+            if entry is None:
+                continue
+            cpu = self.cpus[cell]
+            if cpu.halted:
+                continue
+            job, prog = entry
+            if self.cell_jobs.get(cell) != job:
+                self.fetch_stalls[cell] += 1
+                continue
+            if not (0 <= cpu.pc < len(prog)):
+                cpu.halted = True
+                self.fetch_faults[cell] += 1
+                continue
+            instr = prog[cpu.pc]
+            if instr[0] in CPU.BRANCH_OPS:
+                target = instr[1] if instr[0] == "BRA" else instr[2]
+                if not isinstance(target, int) \
+                        or isinstance(target, bool) \
+                        or not (0 <= target < len(prog)):
+                    cpu.halted = True
+                    self.fetch_faults[cell] += 1
+                    continue
+            if not cpu.step(instr, self.memories[cell], None, job):
+                self.fetch_stalls[cell] += 1
 
     # -- G-13 attestation mechanism (V1, model level) -------------------------
     # Specified in OCTIGARD-V1-SPEC.md, G-13 section. Each guard holds a
@@ -816,25 +1204,53 @@ class Chip:
                                  b"A" + self._record_bytes(rec) + rec.att_k,
                                  hashlib.sha256).digest()
 
+    # Constant-work verification (spec section 42): both MACs are
+    # always recomputed and both constant-time compares always run,
+    # whatever the record's attestation state. A missing attestation
+    # is compared against (and, for att_a, computed over) a fixed
+    # dummy value, and expiry and presence are folded in as terms
+    # after the work is done -- no early return and no short-circuit
+    # between the two halves, so the forwarding path performs
+    # exactly 2 MACs and 2 compares in every attestation state
+    # (valid, forged, unissued, expired). The truth values are
+    # exactly those of the previous short-circuit form.
+    _DUMMY_ATTESTATION = bytes(32)
+
+    @staticmethod
+    def _presented(value):
+        """The attestation bytes as presented, or the dummy when the
+        presented value is not bytes at all (fail-closed, and the
+        compare still runs at full width)."""
+        if isinstance(value, (bytes, bytearray)):
+            return bytes(value)
+        return Chip._DUMMY_ATTESTATION
+
     def _att_k_valid(self, rec):
-        if rec.att_k is None or self.tick_count >= rec.t_exp:
-            return False
+        presented = self._presented(rec.att_k)
         want = hmac.new(self.guard_keys[rec.agreement.source],
                         b"K" + self._record_bytes(rec),
                         hashlib.sha256).digest()
-        return hmac.compare_digest(want, rec.att_k)
+        match = hmac.compare_digest(want, presented)
+        present = 1 if isinstance(rec.att_k, (bytes, bytearray)) else 0
+        live = 1 if self.tick_count < rec.t_exp else 0
+        return bool(int(match) & present & live)
 
     def _att_a_valid(self, rec):
-        if rec.att_a is None or rec.att_k is None \
-                or self.tick_count >= rec.t_exp:
-            return False
+        presented = self._presented(rec.att_a)
         want = hmac.new(self.guard_keys[rec.agreement.dest],
-                        b"A" + self._record_bytes(rec) + rec.att_k,
+                        b"A" + self._record_bytes(rec)
+                        + self._presented(rec.att_k),
                         hashlib.sha256).digest()
-        return hmac.compare_digest(want, rec.att_a)
+        match = hmac.compare_digest(want, presented)
+        present = (1 if isinstance(rec.att_a, (bytes, bytearray)) else 0) \
+            & (1 if isinstance(rec.att_k, (bytes, bytearray)) else 0)
+        live = 1 if self.tick_count < rec.t_exp else 0
+        return bool(int(match) & present & live)
 
     def _attestations_verify(self, rec):
-        return self._att_k_valid(rec) and self._att_a_valid(rec)
+        k_valid = self._att_k_valid(rec)
+        a_valid = self._att_a_valid(rec)
+        return bool(k_valid & a_valid)
 
     def attestation_valid(self, rec):
         """Public check: both G-13 attestations verify against the
@@ -983,7 +1399,56 @@ class Chip:
         to LOCKED if establishment is not authorised.
         Authority (spec section 26): where enforcement is on, a valid
         authority proof over the agreement's exact terms is required;
-        a denied establishment creates no record and returns None."""
+        a denied establishment creates no record and returns None.
+        The agreement's source and destination cells are validated
+        first (red-team pass 12, RT-18), on the same terms as
+        drive / load_program / bind_job: each must be an integer
+        (bools excluded) in 0..N_CELLS-1, else ValueError and no
+        record is created -- previously a bool source or
+        destination silently aliased the cell it equals (an
+        agreement from True established authorised as cell 1 and
+        delivered), and a float raised TypeError from the point
+        lookup instead of failing as a validation.
+        The agreement's numeric fields are validated on the same
+        terms (red-team pass 13, RT-19): epoch, classification,
+        quota, expiry and each TTL component (when present) must
+        be an integer, bools excluded, else ValueError before the
+        authority gate and no record is created. Previously a bool
+        epoch or classification established authorised and
+        delivered (True == 1 in every comparison, while the
+        attestation and revocation encodings carry 'True' -- and a
+        revoked bool-epoch identity exported a revocation entry
+        the section-27 validator itself refuses, so the
+        protected-state save raised), a float quota / epoch / TTL
+        delivered under a non-integer agreement, string fields
+        raised TypeError inside establishment, and a string
+        classification or expiry carrying the '|' separator made
+        two different agreements share one str()-joined section-26
+        authority encoding, so a proof issued for one passed the
+        gate for the other."""
+        for _cell in (agreement.source, agreement.dest):
+            if (not isinstance(_cell, int)
+                    or isinstance(_cell, bool)
+                    or not 0 <= _cell < N_CELLS):
+                raise ValueError(
+                    f"agreement cell must be an integer in "
+                    f"0..{N_CELLS - 1}, got {_cell!r}")
+        for _name, _val in (
+                ("epoch", agreement.epoch),
+                ("classification", agreement.classification),
+                ("quota", agreement.quota),
+                ("expiry", agreement.expiry),
+                ("ttl_req", agreement.ttl_req),
+                ("ttl_lv", agreement.ttl_lv),
+                ("ttl_lc", agreement.ttl_lc),
+                ("ttl_q", agreement.ttl_q),
+                ("ttl_r", agreement.ttl_r)):
+            if _val is None and _name.startswith("ttl_"):
+                continue
+            if not isinstance(_val, int) or isinstance(_val, bool):
+                raise ValueError(
+                    f"agreement {_name} must be an integer, "
+                    f"got {_val!r}")
         if not self._authority_gate(
                 proof, "open", agreement.epoch, repr(agreement.job),
                 agreement.source, agreement.dest,
@@ -1072,6 +1537,8 @@ class Chip:
         for rec in self.sessions.values():
             if rec.open and rec.agreement.epoch < new_epoch:
                 self._clear_inflight(rec, "epoch")
+                self.sensor_clears[rec.agreement.source] += 1
+                self.sensor_clears[rec.agreement.dest] += 1
                 rec.open = False
                 rec.src_guard.clear_direct()
                 rec.dst_guard.clear_direct()
@@ -1111,6 +1578,12 @@ class Chip:
         """Close a record, running its endpoint guards through the
         revocation or expiry path of the completed machine (U-04)."""
         self._clear_inflight(rec, cause)
+        a0 = rec.agreement
+        self.sensor_clears[a0.source] += 1
+        self.sensor_clears[a0.dest] += 1
+        if cause == "revocation":
+            self._sensor_revoked_cells.add(a0.source)
+            self._sensor_revoked_cells.add(a0.dest)
         rec.open = False
         if cause == "revocation":
             a = rec.agreement
@@ -1247,6 +1720,12 @@ class Chip:
         # Clock phase: the common clock advances; TTL counts down (C2B
         # sec.05 recurrence R_{n+1} = max(0, R_n - dt_n), dt_n = 1 tick).
         self.tick_count += 1
+        # Clock-domain crossing (spec section 41): host -> core
+        # synchroniser entries count this core tick at the tick
+        # boundary, before every phase, so a message delivered by
+        # this tick is core-domain state for the whole tick. Core
+        # -> host entries do not move here: they count host ticks.
+        self._cdc_advance("h2c")
         for rec in self.sessions.values():
             if rec.open:
                 rec.R = max(0, rec.R - 1)
@@ -1343,6 +1822,7 @@ class Chip:
                 self.memories[dst].received[pkt.source] = pkt.word
                 self.bytes_delivered += pkt.nbytes
                 self.packets_delivered += 1
+                self.sensor_deliveries[dst] += 1
                 rec = self.sessions.get((pkt.source, dst))
                 self.delivery_log.append(
                     (self.tick_count, (pkt.source, dst), pkt.seq,
@@ -1358,6 +1838,14 @@ class Chip:
                     continue    # a processed revocation cannot be bypassed
             self.cpus[cell].step(instr, self.memories[cell], None,
                                  self.cell_jobs.get(cell))
+        # Fetched execution runs in the same Compute phase, after
+        # the driven instructions (spec section 39).
+        self._fetch_phase()
+        # Telemetry phase: S_i samples once per tick, after every
+        # other phase has run, so a sample rests on the tick's
+        # completed state (spec section 40). Sampling changes no
+        # engine state beyond the sensor system's own.
+        self._sensor_sample()
 
     def run_until_idle(self, max_ticks=100000):
         ticks = 0

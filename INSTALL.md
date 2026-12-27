@@ -138,10 +138,10 @@ Run the verification suite from the V1 directory. It is the check that the files
 Expected result — exit code 0, and the final line:
 
 ```
-SUMMARY: 120/120 tests passed, 0 failed
+SUMMARY: 136/136 tests passed, 0 failed
 ```
 
-What the 120 tests cover: the 59 CELL-8 v0.7 behaviours carried over (admission, guards, revocation, expiry, quota, fabric, the C2B layer, whole-system properties under adversarial workloads); 13 V1 tests (calibrated defaults and sizing rules, reset, the U_e definition, γ calibration, the G-13 attestation mechanism — valid attestation accepted; forged, tampered, wrong-key, expired, and cross-epoch replayed attestations all denied fail-closed); 8 device-layer tests (the behaviour table above, exercised through the device API); 5 provisioning/security tests; the 19 evolution tests of 2026-12-15, and the red-team, external-test and RTL tests added 16–20 December 2026. The evolution tests: attestation re-issuance (3), agreement authority (5), anti-rollback persistence (3), telemetry enforcement against an independent recomputation (1), formal-property groundwork — exhaustive state-space exploration plus per-tick assertions (2), job binding and the standalone-guard decision (2), the RTL guard pilot's 10,000-case agreement check (1), and the decision-path timing analysis (1).
+What the 136 tests cover: the 59 CELL-8 v0.7 behaviours carried over (admission, guards, revocation, expiry, quota, fabric, the C2B layer, whole-system properties under adversarial workloads); 13 V1 tests (calibrated defaults and sizing rules, reset, the U_e definition, γ calibration, the G-13 attestation mechanism — valid attestation accepted; forged, tampered, wrong-key, expired, and cross-epoch replayed attestations all denied fail-closed); 8 device-layer tests (the behaviour table above, exercised through the device API); 5 provisioning/security tests; the 19 evolution tests of 2026-12-15, and the red-team, external-test and RTL tests added 16–21 December 2026. The evolution tests: attestation re-issuance (3), agreement authority (5), anti-rollback persistence (3), telemetry enforcement against an independent recomputation (1), formal-property groundwork — exhaustive state-space exploration plus per-tick assertions (2), job binding and the standalone-guard decision (2), the RTL guard pilot's 10,000-case agreement check (1), and the decision-path timing analysis (1).
 
 The suite's randomised sections use fixed seeds and assert exact counts, so their results are reproducible claims. `TEST-RESULTS-V1.txt` records the shipped run.
 
@@ -228,7 +228,7 @@ By design. Attestations are epoch-bound; open a fresh agreement in the new epoch
 Also by design — reset is the full power-on state (see RESET AND EPOCHS). Re-create regions and agreements. Devices stay connected.
 
 **The test suite fails**
-First re-copy the directory and re-run: the shipped result is 120/120 with exit code 0. Then check your Python is 3.10+. A failure that survives both is a genuine finding — that is what the evaluation licence invites you to report, with the failing test line and your Python version.
+First re-copy the directory and re-run: the shipped result is 136/136 with exit code 0. Then check your Python is 3.10+. A failure that survives both is a genuine finding — that is what the evaluation licence invites you to report, with the failing test line and your Python version.
 
 ## SCOPE — WHAT V1 IS AND IS NOT
 

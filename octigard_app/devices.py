@@ -56,6 +56,15 @@ from octigard import WORD_BYTES, authority_mac, make_agreement, make_request
 
 DEVICE_TYPES = ("PHONE", "LAPTOP", "CAMERA", "SENSOR", "ACTUATOR")
 
+# Retained inbox entries per device (red-team pass 7, RT-14): the
+# inbox is folded into every dashboard snapshot in full, so an
+# unbounded inbox made every snapshot -- and the server's work per
+# snapshot -- grow without limit over a long run. The retained
+# entries are the most recent INBOX_LIMIT; the total number of
+# deliveries observed is counted separately (Device.inbox_total)
+# and never truncated.
+INBOX_LIMIT = 400
+
 
 def _wall_now():
     return datetime.now(timezone.utc).isoformat()
@@ -74,7 +83,11 @@ class Device:
         self.connected_tick = None     # chip tick at CONNECT
         self.connected_wall = None     # wall-clock ISO at CONNECT
         self.inbox = []                # deliveries observed, from the
-                                       # engine's delivery log
+                                       # engine's delivery log; the
+                                       # most recent INBOX_LIMIT are
+                                       # retained (RT-14)
+        self.inbox_total = 0           # every delivery observed,
+                                       # counted in full (RT-14)
 
     # -- lifecycle ------------------------------------------------------
     def connect(self):
@@ -124,7 +137,7 @@ class Device:
             "connected_wall": self.connected_wall,
             "sessions": sessions,
             "inbox": list(self.inbox),
-            "delivered_to_device": len(self.inbox),
+            "delivered_to_device": self.inbox_total,
         }
 
 
@@ -321,8 +334,11 @@ class DeviceNetwork:
             self._log_cursor += 1
             dev_id = self.device_on_cell(dst)
             if dev_id is not None:
-                self.devices[dev_id].inbox.append(
+                dev = self.devices[dev_id]
+                dev.inbox_total += 1
+                dev.inbox.append(
                     {"tick": tick, "from_cell": src, "seq": seq, "word": word})
+                del dev.inbox[:-INBOX_LIMIT]
                 self._log("DEVICE DELIVERED",
                           f"cell {src} -> {dev_id} (cell {dst}) seq {seq} "
                           f"word {word} (tick {tick})")

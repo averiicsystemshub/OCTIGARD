@@ -27,15 +27,21 @@ FINDINGS (measured; reproduced by test T-TIMING-01):
      predicted short-circuiting here; the measurement refuted the
      prediction, which is why the measurement exists.)
 
-  2. THE FORWARDING VERIFICATION IS DATA-DEPENDENT.
-     _attestations_verify (evaluated by forwarding() in the fabric
-     phase, and at re-verification) performs 0, 1 or 2 MACs
-     depending on the record's attestation state: a record with no
-     key attestation costs 0 (the None check returns first), a
-     record whose key attestation fails costs 1 (the `and`
-     short-circuits before the countersignature is recomputed), a
-     valid record costs 2. Attestation state is therefore
-     distinguishable by work count on the forwarding path.
+  2. THE FORWARDING VERIFICATION IS CONSTANT-WORK (spec section
+     42, daily development 2026-12-25). _attestations_verify
+     (evaluated by forwarding() in the fabric phase, and at
+     re-verification) performs exactly 2 MACs and 2 compares in
+     every attestation state measured -- valid, forged key
+     attestation, forged countersignature, no key attestation
+     issued, no countersignature issued, expired. Both MACs are
+     always recomputed and both compares always run; missing
+     attestations are compared against (and computed over) a fixed
+     dummy, and expiry and presence are folded in as terms after
+     the work. (As first measured in the 2026-12-15 evolution this
+     path was data-dependent -- 2 / 1 / 0 MACs for valid / forged /
+     unissued -- because the None check returned first and the
+     `and` short-circuited; section 42 records the change and its
+     verification.)
 
   3. THE FABRIC SELECTION COUNT IS WORKLOAD-DEPENDENT BY DESIGN:
      J is evaluated up to (lanes x feasible transfers) times per
@@ -148,10 +154,27 @@ def forwarding_scenarios():
         return lambda: chip.forwarding(rec)
     out.append(("forged key attestation", forged))
 
+    def forged_counter():
+        chip, _ag, rec = _fresh_session()
+        rec.att_a = bytes([rec.att_a[0] ^ 0xFF]) + rec.att_a[1:]
+        return lambda: chip.forwarding(rec)
+    out.append(("forged countersignature", forged_counter))
+
     def no_key_claim():
         chip, _ag, rec = _fresh_session(key_valid=False)
         return lambda: chip.forwarding(rec)
     out.append(("no key attestation issued", no_key_claim))
+
+    def no_counter_claim():
+        chip, _ag, rec = _fresh_session(authenticated=False)
+        return lambda: chip.forwarding(rec)
+    out.append(("no countersignature issued", no_counter_claim))
+
+    def expired():
+        chip, _ag, rec = _fresh_session()
+        chip.tick_count = rec.t_exp
+        return lambda: chip.forwarding(rec)
+    out.append(("expired attestations", expired))
 
     return out
 
@@ -186,9 +209,10 @@ def main():
         print(f"  {name:28s} F={f} MACs={macs} compares={compares}")
     print("=" * 72)
     print("FINDINGS: admission is constant-work (2 MACs in every "
-          "scenario); forwarding verification is data-dependent "
-          "(0 / 1 / 2 MACs by attestation state); fabric selection "
-          "count is workload-dependent by design (BD-12).")
+          "scenario); forwarding verification is constant-work "
+          "(2 MACs and 2 compares in every attestation state, "
+          "spec section 42); fabric selection count is "
+          "workload-dependent by design (BD-12).")
     return 0
 
 

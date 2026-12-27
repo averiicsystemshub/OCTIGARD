@@ -22,7 +22,7 @@ Every document in the OCTIGARD V1 release, what it is, and where it sits. This i
 |---|---|
 | `README.md` | The product overview: what OCTIGARD is, what it is used for, the V1 software, datasheet summary, release scope, company and licence. |
 | `INDEX.md` | This information index — every document in the release, the company block, and the licence line. |
-| `OCTIGARD-V1-SPEC.md` | The commercial specification v1.0 — the complete definition of the design (§§1–37, including agreement authority §26, anti-rollback persistence §27, telemetry §28, formal groundwork §29, RTL groundwork §§30/33–37, the device interface specification §31, and the silicon-level closing conditions §32). |
+| `OCTIGARD-V1-SPEC.md` | The commercial specification v1.0 — the complete definition of the design (§§1–44, including agreement authority §26, anti-rollback persistence §27, telemetry §28, formal groundwork §29, RTL groundwork §§30/33–37, the device interface specification §31, the silicon-level closing conditions §32, instruction fetch §39, the hardware S_i telemetry system §40, multi-clock integration §41, constant-work forwarding verification §42, the v0.6 figures audit and retirement §43, and the solver extension §44). |
 | `INSTALL.md` | The installer guide: requirements, install via `install.sh` (Mac and Linux), `install.bat` or `install.ps1` (Windows) or pip, first launch and provisioning, configuration, reset and epochs, troubleshooting, and the scope statement. |
 | `TERMS-OF-USE.md` | The terms of use for the software, under and consistent with the Evaluation Licence: acceptance, permitted use, use that requires a licence, conditions of use, no warranty, liability, ownership, contact. |
 | `LICENCE.md` | The AVERIIC SYSTEMS Evaluation Licence — the governing instrument: what you may do free, what requires a licence, no warranty, limitation of liability, ownership. |
@@ -33,7 +33,7 @@ Every document in the OCTIGARD V1 release, what it is, and where it sits. This i
 | `docs/DEV-LOG.md` | The development log: the running record of OCTIGARD development, entry by entry, including the γ calibration, the full software build and the evolution pass. |
 | `BUILD-NOTES-V1.md` | The V1 build notes: build decisions, the disagreements found between document and build and how each was disposed, and what remains open. |
 | `GAMMA-RESULTS.md` | The γ calibration study: the corrected U_e definition measured across four workloads; γ=1 recorded as the calibrated default on a measured null. Raw output in `GAMMA-SWEEP-LOG.txt`; harness in `gamma_sweep.py`. |
-| `TEST-RESULTS-V1.txt` | The recorded output of the verification suite for the release as shipped — 120/120 tests passed. The suite itself is `test_octigard.py`. |
+| `TEST-RESULTS-V1.txt` | The recorded output of the verification suite for the release as shipped — 136/136 tests passed. The suite itself is `test_octigard.py`. |
 
 ## THE SOFTWARE
 
@@ -43,7 +43,10 @@ Every document in the OCTIGARD V1 release, what it is, and where it sits. This i
 | `octigard_app/` | The application package: device layer (`devices.py`), dashboard server (`server.py`) and UI (`static/`), per-install provisioning (`provisioning.py`), anti-rollback persistence (`persistence.py`), command-line entry point (`cli.py`). |
 | `octigard_console.py` | The legacy console entry point, retained as a launcher for the application. |
 | `formal_checks.py` | The formal-verification groundwork: the five system properties as checkable assertions, discharged by exhaustive state exploration and randomised runs (spec §29). |
-| `timing_analysis.py` | The model-level timing analysis behind spec §32: admission is constant-work; forwarding verification is data-dependent — the measurement that fixes the constant-work requirement for any implementation. |
+| `solver_checks.py` | The solver discharge over a stated abstraction: the five properties proved by z3 induction over abstract transition systems taken from the model's own rules, grounded against the golden model on 1,200 compared states (spec §38); extended 2026-12-27 with multi-record P1/P5 and batch P3 lemmas — 27 queries in total — grounded on 1,100 further compared states (spec §44). Requires z3 for the discharge half; without it, it reports the solver unavailable and claims none. |
+| `timing_analysis.py` | The model-level timing analysis behind spec §32: admission and forwarding verification are both constant-work (§42) — the measurement record behind spec §32. |
+| `figures_audit.py` | The v0.6 unreproduced-figures audit behind spec §43: the published tick model measured, a stated family of 133 alternative tick rules searched with no exact match, and the pipeline totals shown underdetermined. |
+| `FIGURES-RESULTS.md` | The audit's record: v0.6's all-to-all tick and peak-queue figures and its pipeline totals are retired, not reproduced, on the evidence stated there (§43). |
 | `rtl/` | The RTL groundwork: `guard_admission.sv`, `fabric_forwarding.sv`, `memory_admission.sv`, `guard_state_machine.sv`, `session_epoch.sv` and `region_table_walk.sv` — synthesizable-form SystemVerilog blocks, each with its checker (`check_guard_rtl.py`, `check_fabric_rtl.py`, `check_memory_rtl.py`, `check_guard_fsm_rtl.py`, `check_session_epoch_rtl.py`, `check_region_table_rtl.py`) run against the golden model. Groundwork only; no synthesis has been run. |
 | `install.sh`, `install.bat`, `install.ps1`, `pyproject.toml`, `MANIFEST.in` | The installable package definition: `./install.sh` (Mac and Linux), `install.bat` or `install.ps1` (Windows), or `pip install .`, then the `octigard` command launches the dashboard. |
 
